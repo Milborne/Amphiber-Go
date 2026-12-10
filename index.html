@@ -1,0 +1,4485 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Abyssal Echo — Listen to the dark</title>
+  <meta name="description" content="Bioluminescent sonar survival game. Emit echo pulses to illuminate the dark abyss, evade sound-reactive hazards, and descend through shifting biomes." />
+  <meta property="og:title" content="Abyssal Echo" />
+  <meta property="og:description" content="Listen to the dark. Emit sonar pulses to reveal an unseen bioluminescent abyss." />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <style>
+    /* =====================================================================
+       1. RESET & BASE LAYOUT
+       ===================================================================== */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    :root {
+      --bg-void: #020812;
+      --ink-bright: #e8f8ff;
+      --ink-muted: rgba(186, 226, 244, 0.72);
+      --ink-subtle: rgba(164, 210, 232, 0.48);
+      --accent-cyan: #48f0ff;
+      --accent-mint: #5effc2;
+      --accent-magenta: #f06eff;
+      --accent-gold: #ffd970;
+      --accent-danger: #ff617d;
+      --surface-panel: rgba(5, 16, 28, 0.88);
+      --surface-stroke: rgba(96, 224, 255, 0.22);
+      --font-display: "Avenir Next", "Trebuchet MS", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-void);
+      color: var(--ink-bright);
+      font-family: var(--font-display);
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    /* Fullscreen Canvas */
+    #game-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+      cursor: crosshair;
+      outline: none;
+    }
+
+    /* =====================================================================
+       2. HUD LAYER (Pointer-passthrough, translucent, zero backdrop-blur)
+       ===================================================================== */
+    #hud {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: max(18px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 260ms cubic-bezier(0.16, 1, 0.3, 1), visibility 260ms ease;
+    }
+
+    body[data-state="playing"] #hud,
+    body[data-state="paused"] #hud {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .hud-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .hud-depth-cluster {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .hud-depth-row {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+
+    .hud-depth-value {
+      font-size: clamp(1.85rem, 4.2vw, 2.65rem);
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-bright);
+      text-shadow: 0 2px 14px rgba(0, 0, 0, 0.85), 0 0 18px rgba(72, 240, 255, 0.32);
+    }
+
+    .hud-depth-unit {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--accent-cyan);
+      letter-spacing: 0.04em;
+      text-shadow: 0 1px 10px rgba(0, 0, 0, 0.85);
+    }
+
+    .hud-meta-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.78rem;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      color: var(--ink-muted);
+      text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
+      white-space: nowrap;
+    }
+
+    .hud-sep {
+      opacity: 0.45;
+    }
+
+    .hud-stealth {
+      color: var(--accent-gold);
+      font-weight: 700;
+      opacity: 0;
+      transform: translateY(2px);
+      transition: opacity 180ms ease, transform 180ms ease;
+    }
+
+    .hud-stealth.active {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Right HUD cluster: Best score, life dots, controls */
+    .hud-right-cluster {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 10px;
+    }
+
+    .hud-top-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .hud-best {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      font-size: 0.82rem;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-muted);
+      text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
+      white-space: nowrap;
+    }
+
+    .hud-best strong {
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--ink-bright);
+    }
+
+    .hud-icon-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: auto;
+    }
+
+    .icon-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      border: 1px solid rgba(114, 224, 255, 0.22);
+      background: rgba(4, 16, 28, 0.64);
+      color: var(--ink-bright);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), border-color 160ms ease, background-color 160ms ease;
+    }
+
+    .icon-btn:hover {
+      border-color: rgba(72, 240, 255, 0.58);
+      background: rgba(8, 28, 46, 0.82);
+    }
+
+    .icon-btn:active {
+      transform: scale(0.94);
+    }
+
+    .icon-btn:focus-visible {
+      outline: 2px solid var(--accent-cyan);
+      outline-offset: 2px;
+    }
+
+    .icon-btn svg {
+      width: 19px;
+      height: 19px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    /* Life Dots (3 bioluminescent vitality sockets) */
+    .hud-lives {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 2px 0;
+    }
+
+    .life-dot {
+      width: 16px;
+      height: 16px;
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .life-dot svg {
+      width: 16px;
+      height: 16px;
+      overflow: visible;
+    }
+
+    .life-dot .orb-fill {
+      fill: var(--accent-mint);
+      transition: opacity 220ms ease, transform 220ms ease;
+      transform-origin: center;
+    }
+
+    .life-dot .orb-ring {
+      fill: none;
+      stroke: rgba(94, 255, 194, 0.5);
+      stroke-width: 1.5;
+      transition: stroke 220ms ease;
+    }
+
+    .life-dot.empty .orb-fill {
+      opacity: 0;
+      transform: scale(0.2);
+    }
+
+    .life-dot.empty .orb-ring {
+      stroke: rgba(164, 210, 232, 0.28);
+      stroke-dasharray: 2.5 2.5;
+    }
+
+    .life-dot.hit-flash .orb-ring {
+      stroke: var(--accent-danger);
+    }
+
+    /* Bottom Curved Energy Bar */
+    .hud-bottom {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding-bottom: 2px;
+    }
+
+    .tutorial-banner {
+      font-size: 0.88rem;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      color: var(--ink-bright);
+      background: rgba(4, 15, 26, 0.72);
+      border: 1px solid rgba(72, 240, 255, 0.24);
+      padding: 9px 18px;
+      border-radius: 999px;
+      text-align: center;
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 320ms ease, transform 320ms cubic-bezier(0.16, 1, 0.3, 1);
+      max-width: min(92vw, 620px);
+    }
+
+    .tutorial-banner.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .energy-arc-wrap {
+      width: min(260px, 68vw);
+      height: 54px;
+      position: relative;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+    }
+
+    .energy-arc-svg {
+      width: 100%;
+      height: 54px;
+      overflow: visible;
+    }
+
+    .energy-label-row {
+      position: absolute;
+      bottom: 4px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
+      white-space: nowrap;
+    }
+
+    .energy-label-row.blind {
+      color: var(--accent-danger);
+    }
+
+    /* Biome Transition Toast */
+    #biome-toast {
+      position: fixed;
+      top: 18%;
+      left: 50%;
+      transform: translate(-50%, -8px);
+      z-index: 12;
+      pointer-events: none;
+      text-align: center;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 450ms ease, transform 450ms cubic-bezier(0.16, 1, 0.3, 1), visibility 450ms ease;
+    }
+
+    #biome-toast.visible {
+      opacity: 1;
+      visibility: visible;
+      transform: translate(-50%, 0);
+    }
+
+    .biome-toast-kicker {
+      font-size: 0.72rem;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      margin-bottom: 4px;
+    }
+
+    .biome-toast-name {
+      font-size: clamp(1.35rem, 3.6vw, 2rem);
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      color: var(--ink-bright);
+      text-shadow: 0 2px 18px rgba(0, 0, 0, 0.92), 0 0 24px rgba(72, 240, 255, 0.4);
+    }
+
+    /* =====================================================================
+       3. TITLE SCREEN, PAUSE & GAME OVER OVERLAYS
+       ===================================================================== */
+    .overlay-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 260ms cubic-bezier(0.16, 1, 0.3, 1), visibility 260ms ease;
+    }
+
+    body[data-state="title"] #screen-title,
+    body[data-state="paused"] #screen-pause,
+    body[data-state="gameover"] #screen-gameover,
+    body[data-state="shop"] #screen-shop {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+
+    /* Title Screen specific layout */
+    #screen-title {
+      background: radial-gradient(circle at 50% 42%, rgba(4, 18, 34, 0.16) 0%, rgba(2, 8, 18, 0.72) 72%);
+    }
+
+    .title-top-bar {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .title-best-record {
+      font-size: 0.85rem;
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.03em;
+    }
+
+    .title-best-record strong {
+      color: var(--ink-bright);
+      font-weight: 700;
+    }
+
+    .title-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 18px;
+      margin-top: -12px;
+      max-width: 540px;
+    }
+
+    .title-emblem {
+      width: min(390px, 86vw);
+      height: auto;
+      display: block;
+      filter: drop-shadow(0 6px 26px rgba(32, 210, 255, 0.24));
+    }
+
+    .title-tagline {
+      font-size: clamp(1rem, 2.4vw, 1.2rem);
+      font-weight: 400;
+      letter-spacing: 0.18em;
+      color: var(--ink-muted);
+      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+    }
+
+    .cta-primary {
+      margin-top: 10px;
+      min-height: 50px;
+      padding: 13px 34px;
+      border-radius: 999px;
+      border: 1.5px solid rgba(94, 255, 226, 0.65);
+      background: rgba(7, 36, 52, 0.84);
+      color: var(--ink-bright);
+      font-family: var(--font-display);
+      font-size: 1rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      cursor: pointer;
+      white-space: nowrap;
+      box-shadow: 0 0 28px rgba(72, 240, 255, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+    }
+
+    .cta-primary:hover {
+      background: rgba(12, 54, 76, 0.94);
+      border-color: var(--accent-cyan);
+      box-shadow: 0 0 36px rgba(72, 240, 255, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+      transform: translateY(-1px);
+    }
+
+    .cta-primary:active {
+      transform: scale(0.97);
+    }
+
+    .cta-primary:focus-visible {
+      outline: 2px solid var(--accent-cyan);
+      outline-offset: 3px;
+    }
+
+    .cta-secondary {
+      min-height: 44px;
+      padding: 10px 24px;
+      border-radius: 999px;
+      border: 1px solid rgba(132, 214, 244, 0.26);
+      background: rgba(6, 20, 34, 0.72);
+      color: var(--ink-muted);
+      font-family: var(--font-display);
+      font-size: 0.9rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 140ms ease, color 160ms ease, border-color 160ms ease;
+    }
+
+    .cta-secondary:hover {
+      color: var(--ink-bright);
+      border-color: rgba(132, 214, 244, 0.56);
+    }
+
+    .cta-secondary:active {
+      transform: scale(0.97);
+    }
+
+    .cta-secondary:focus-visible {
+      outline: 2px solid var(--accent-cyan);
+      outline-offset: 2px;
+    }
+
+    .control-hint {
+      font-size: 0.8rem;
+      color: var(--ink-subtle);
+      letter-spacing: 0.03em;
+      text-align: center;
+      line-height: 1.5;
+      max-width: 92vw;
+    }
+
+    /* Centered Modal Shell (Pause, Game Over & Research Station) */
+    #screen-pause,
+    #screen-gameover,
+    #screen-shop {
+      justify-content: center;
+      background: rgba(2, 7, 15, 0.72);
+    }
+
+    .title-cta-stack {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      margin-top: 8px;
+    }
+
+    .title-cta-stack .cta-primary {
+      margin-top: 0;
+    }
+
+    .cta-station {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 10px 22px;
+      border-radius: 999px;
+      border: 1px solid rgba(94, 255, 194, 0.3);
+      background: rgba(6, 22, 36, 0.78);
+      color: var(--ink-bright);
+      font-family: var(--font-display);
+      font-size: 0.9rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 140ms ease, border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+    }
+
+    .cta-station:hover {
+      border-color: rgba(94, 255, 194, 0.7);
+      background: rgba(10, 34, 52, 0.9);
+      box-shadow: 0 0 22px rgba(94, 255, 194, 0.18);
+    }
+
+    .cta-station:active {
+      transform: scale(0.97);
+    }
+
+    .cta-station:focus-visible {
+      outline: 2px solid var(--accent-cyan);
+      outline-offset: 2px;
+    }
+
+    .cta-station svg {
+      width: 17px;
+      height: 17px;
+      stroke: var(--accent-mint);
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+    }
+
+    .cta-station.has-upgrade {
+      border-color: rgba(255, 217, 112, 0.65);
+      box-shadow: 0 0 20px rgba(255, 217, 112, 0.16);
+    }
+
+    .cta-station .station-ready-note {
+      color: var(--accent-gold);
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+
+    /* Research Station Modal Layout */
+    .modal-card.shop-card {
+      width: min(560px, 92vw);
+      max-height: min(92vh, 740px);
+      overflow-y: auto;
+      padding: 26px 28px 24px;
+      gap: 16px;
+      text-align: left;
+      align-items: stretch;
+    }
+
+    .shop-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid rgba(114, 212, 245, 0.16);
+    }
+
+    .shop-title-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .shop-emblem {
+      width: 38px;
+      height: 38px;
+      flex-shrink: 0;
+    }
+
+    .shop-heading-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .shop-title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      color: var(--ink-bright);
+    }
+
+    .shop-subtitle {
+      font-size: 0.78rem;
+      color: var(--ink-muted);
+    }
+
+    .shop-bank {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      flex-shrink: 0;
+    }
+
+    .shop-bank-val {
+      font-size: 1.35rem;
+      font-weight: 700;
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent-gold);
+      text-shadow: 0 0 16px rgba(255, 217, 112, 0.28);
+    }
+
+    .shop-bank-label {
+      font-size: 0.68rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--ink-subtle);
+    }
+
+    .shop-list {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .shop-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 15px 0;
+      border-bottom: 1px solid rgba(114, 212, 245, 0.12);
+      transition: background-color 220ms ease;
+    }
+
+    .shop-row:last-child {
+      border-bottom: none;
+    }
+
+    .shop-row.bought-flash {
+      background: rgba(94, 255, 194, 0.08);
+    }
+
+    .shop-row-info {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .shop-icon {
+      width: 34px;
+      height: 34px;
+      margin-top: 2px;
+      flex-shrink: 0;
+    }
+
+    .shop-details {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .shop-name-line {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .shop-name {
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: var(--ink-bright);
+    }
+
+    .shop-lvl {
+      font-size: 0.74rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent-cyan);
+    }
+
+    .shop-desc {
+      font-size: 0.78rem;
+      line-height: 1.35;
+      color: var(--ink-muted);
+    }
+
+    .shop-stat-preview {
+      font-size: 0.75rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent-mint);
+    }
+
+    .shop-pips {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin-top: 3px;
+    }
+
+    .shop-pip {
+      width: 20px;
+      height: 4px;
+      border-radius: 2px;
+      background: rgba(132, 214, 244, 0.18);
+      transition: background-color 180ms ease;
+    }
+
+    .shop-pip.filled {
+      background: var(--accent-cyan);
+      box-shadow: 0 0 8px rgba(72, 240, 255, 0.45);
+    }
+
+    .shop-buy-btn {
+      min-height: 42px;
+      min-width: 112px;
+      padding: 9px 16px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 217, 112, 0.55);
+      background: rgba(30, 28, 12, 0.72);
+      color: var(--accent-gold);
+      font-family: var(--font-display);
+      font-size: 0.84rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: transform 140ms ease, background-color 160ms ease, border-color 160ms ease, opacity 160ms ease;
+    }
+
+    .shop-buy-btn:hover:not(:disabled) {
+      background: rgba(54, 46, 16, 0.88);
+      border-color: var(--accent-gold);
+      transform: translateY(-1px);
+    }
+
+    .shop-buy-btn:active:not(:disabled) {
+      transform: scale(0.96);
+    }
+
+    .shop-buy-btn:focus-visible {
+      outline: 2px solid var(--accent-cyan);
+      outline-offset: 2px;
+    }
+
+    .shop-buy-btn:disabled {
+      cursor: not-allowed;
+      border-color: rgba(132, 214, 244, 0.16);
+      background: rgba(8, 20, 34, 0.55);
+      color: var(--ink-subtle);
+    }
+
+    .shop-buy-btn.maxed {
+      border-color: rgba(94, 255, 194, 0.34);
+      color: var(--accent-mint);
+      background: rgba(6, 30, 28, 0.65);
+    }
+
+    .shop-footer {
+      display: flex;
+      gap: 10px;
+      padding-top: 6px;
+    }
+
+    .shop-footer .cta-primary {
+      flex: 1.4;
+      margin-top: 0;
+    }
+
+    .shop-footer .cta-secondary {
+      flex: 1;
+    }
+
+    .end-bank-note {
+      font-size: 0.8rem;
+      color: var(--accent-gold);
+      font-variant-numeric: tabular-nums;
+      margin-top: -10px;
+    }
+
+    .modal-card {
+      width: min(400px, 90vw);
+      padding: 30px 28px 26px;
+      border-radius: 22px;
+      background: var(--surface-panel);
+      border: 1px solid var(--surface-stroke);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72), 0 0 40px rgba(34, 194, 232, 0.12);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 20px;
+    }
+
+    .modal-title {
+      font-size: 1.55rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: var(--ink-bright);
+    }
+
+    .modal-subtitle {
+      font-size: 0.85rem;
+      color: var(--ink-muted);
+      margin-top: -12px;
+    }
+
+    .end-depth-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      margin: 4px 0;
+    }
+
+    .end-depth-num {
+      font-size: clamp(2.8rem, 9vw, 3.6rem);
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent-cyan);
+      text-shadow: 0 0 24px rgba(72, 240, 255, 0.35);
+    }
+
+    .end-depth-label {
+      font-size: 0.76rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+    }
+
+    .new-record-note {
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent-gold);
+      display: none;
+    }
+
+    .new-record-note.visible {
+      display: block;
+    }
+
+    .stat-grid {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      padding: 14px 0;
+      border-top: 1px solid rgba(114, 212, 245, 0.14);
+      border-bottom: 1px solid rgba(114, 212, 245, 0.14);
+    }
+
+    .stat-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .stat-val {
+      font-size: 1.15rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-bright);
+    }
+
+    .stat-key {
+      font-size: 0.7rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-subtle);
+    }
+
+    .modal-actions {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .modal-actions .cta-primary {
+      width: 100%;
+      margin-top: 0;
+    }
+
+    .modal-actions-row {
+      width: 100%;
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+    }
+
+    .modal-actions-row .cta-secondary {
+      flex: 1;
+    }
+
+    .tap-restart-hint {
+      font-size: 0.78rem;
+      color: var(--ink-subtle);
+      letter-spacing: 0.04em;
+    }
+
+    @media (max-width: 520px) {
+      #hud {
+        padding: max(12px, env(safe-area-inset-top)) 14px max(12px, env(safe-area-inset-bottom)) 14px;
+      }
+      .hud-top {
+        gap: 10px;
+      }
+      .hud-depth-cluster {
+        min-width: 0;
+        flex: 1 1 auto;
+      }
+      .hud-meta-line {
+        font-size: 0.72rem;
+        flex-wrap: wrap;
+        white-space: normal;
+        row-gap: 2px;
+        column-gap: 6px;
+      }
+      .hud-right-cluster {
+        flex-shrink: 0;
+        gap: 8px;
+      }
+      .hud-top-actions {
+        gap: 8px;
+      }
+      .hud-best {
+        font-size: 0.74rem;
+      }
+      .hud-best strong {
+        font-size: 0.86rem;
+      }
+      .hud-icon-group {
+        gap: 6px;
+      }
+      .icon-btn {
+        width: 36px;
+        height: 36px;
+      }
+      .icon-btn svg {
+        width: 17px;
+        height: 17px;
+      }
+      .modal-card {
+        padding: 24px 20px 22px;
+      }
+      .modal-card.shop-card {
+        padding: 18px 16px 16px;
+        gap: 12px;
+        max-height: 92vh;
+      }
+      .shop-header {
+        gap: 10px;
+        padding-bottom: 12px;
+      }
+      .shop-title {
+        font-size: 1.12rem;
+      }
+      .shop-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 9px;
+        padding: 11px 0;
+      }
+      .shop-buy-btn {
+        width: 100%;
+        min-height: 38px;
+        padding: 8px 14px;
+      }
+      .shop-footer .cta-primary,
+      .shop-footer .cta-secondary {
+        min-height: 44px;
+        padding: 10px 16px;
+      }
+    }
+  </style>
+</head>
+<body data-state="title">
+  <!-- Main Fullscreen Canvas -->
+  <canvas id="game-canvas" data-testid="game-canvas" aria-label="Abyssal Echo game viewport"></canvas>
+
+  <!-- Biome Transition Announcement -->
+  <div id="biome-toast" aria-live="polite">
+    <div class="biome-toast-kicker" id="biome-toast-depth">500 METERS</div>
+    <div class="biome-toast-name" id="biome-toast-name">Green Kelp Forest</div>
+  </div>
+
+  <!-- Minimal Translucent Gameplay HUD -->
+  <div id="hud" aria-label="Game status">
+    <div class="hud-top">
+      <div class="hud-depth-cluster">
+        <div class="hud-depth-row">
+          <span class="hud-depth-value" id="hud-depth" data-testid="hud-depth">0</span>
+          <span class="hud-depth-unit">m</span>
+        </div>
+        <div class="hud-meta-line">
+          <span id="hud-biome">Turquoise Reef</span>
+          <span class="hud-sep" aria-hidden="true">·</span>
+          <span id="hud-score" data-testid="hud-score">0 pts</span>
+          <span class="hud-stealth" id="hud-stealth">Stealth ×2</span>
+        </div>
+      </div>
+
+      <div class="hud-right-cluster">
+        <div class="hud-top-actions">
+          <div class="hud-best">
+            <span>Best</span>
+            <strong id="hud-best">0 m</strong>
+          </div>
+          <div class="hud-icon-group">
+            <button type="button" class="icon-btn" id="btn-mute-hud" aria-label="Toggle sound" title="Mute (M)" tabindex="-1">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path class="snd-on" d="M11 5L6 9H3v6h3l5 4V5z"></path>
+                <path class="snd-waves" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"></path>
+                <path class="snd-off" d="M16 9l5 6M21 9l-5 6" style="display:none;"></path>
+              </svg>
+            </button>
+            <button type="button" class="icon-btn" id="btn-pause" aria-label="Pause game" title="Pause (P)" tabindex="-1">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="6" y="5" width="4" height="14" rx="1.2"></rect>
+                <rect x="14" y="5" width="4" height="14" rx="1.2"></rect>
+              </svg>
+            </button>
+            <button type="button" class="icon-btn" id="btn-menu-hud" aria-label="Main Menu" title="Main Menu" tabindex="-1">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 10.5L12 3l9 7.5"></path>
+                <path d="M5.5 9.5V20h13V9.5"></path>
+                <path d="M9.5 20v-6h5v6"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="hud-lives" id="hud-lives" aria-label="Lives remaining" data-testid="hud-lives">
+          <span class="life-dot" data-life="0">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <circle class="orb-ring" cx="8" cy="8" r="6.2"></circle>
+              <circle class="orb-fill" cx="8" cy="8" r="4.1"></circle>
+            </svg>
+          </span>
+          <span class="life-dot" data-life="1">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <circle class="orb-ring" cx="8" cy="8" r="6.2"></circle>
+              <circle class="orb-fill" cx="8" cy="8" r="4.1"></circle>
+            </svg>
+          </span>
+          <span class="life-dot" data-life="2">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <circle class="orb-ring" cx="8" cy="8" r="6.2"></circle>
+              <circle class="orb-fill" cx="8" cy="8" r="4.1"></circle>
+            </svg>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-bottom">
+      <div class="tutorial-banner" id="tutorial-banner" role="status">
+        Glide to move · Tap or Space to echo · Hold for charged pulse
+      </div>
+      <div class="energy-arc-wrap" aria-label="Echo energy">
+        <svg class="energy-arc-svg" viewBox="0 0 260 54" aria-hidden="true">
+          <!-- Background Track -->
+          <path d="M 22 42 Q 130 6 238 42" fill="none" stroke="rgba(120, 210, 240, 0.16)" stroke-width="6" stroke-linecap="round"></path>
+          <!-- Delayed Trailing Drain Ghost Bar -->
+          <path id="energy-arc-ghost" d="M 22 42 Q 130 6 238 42" fill="none" stroke="rgba(255, 217, 112, 0.42)" stroke-width="6" stroke-linecap="round" pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="0"></path>
+          <!-- Active Energy Fill -->
+          <path id="energy-arc-fill" d="M 22 42 Q 130 6 238 42" fill="none" stroke="#48f0ff" stroke-width="6" stroke-linecap="round" pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="0"></path>
+          <!-- Charge Preview Arc -->
+          <path id="energy-arc-charge" d="M 22 42 Q 130 6 238 42" fill="none" stroke="#f06eff" stroke-width="2.5" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" opacity="0"></path>
+        </svg>
+        <div class="energy-label-row" id="energy-label-row">
+          <span id="energy-status-text">Echo</span>
+          <span id="energy-pct" data-testid="hud-energy">100%</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Title Screen -->
+  <section class="overlay-screen" id="screen-title" aria-label="Abyssal Echo title screen">
+    <div class="title-top-bar">
+      <div class="title-best-record" id="title-best-record"></div>
+      <button type="button" class="icon-btn" id="btn-mute-title" aria-label="Toggle sound" title="Mute (M)">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="snd-on" d="M11 5L6 9H3v6h3l5 4V5z"></path>
+          <path class="snd-waves" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"></path>
+          <path class="snd-off" d="M16 9l5 6M21 9l-5 6" style="display:none;"></path>
+        </svg>
+      </button>
+    </div>
+
+    <div class="title-hero">
+      <!-- Bespoke Inline SVG Title Emblem -->
+      <svg class="title-emblem" viewBox="0 0 420 138" role="img" aria-label="Abyssal Echo">
+        <defs>
+          <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#e8ffff" stop-opacity="1"></stop>
+            <stop offset="45%" stop-color="#48f0ff" stop-opacity="0.72"></stop>
+            <stop offset="100%" stop-color="#48f0ff" stop-opacity="0"></stop>
+          </radialGradient>
+        </defs>
+        <!-- Concentric Sonar Wave Crest -->
+        <g transform="translate(210, 42)" fill="none">
+          <circle r="36" stroke="#48f0ff" stroke-opacity="0.16" stroke-width="1.2" stroke-dasharray="5 5"></circle>
+          <circle r="24" stroke="#5effc2" stroke-opacity="0.34" stroke-width="1.4"></circle>
+          <circle r="13" stroke="#48f0ff" stroke-opacity="0.68" stroke-width="1.6"></circle>
+          <circle r="18" fill="url(#coreGlow)"></circle>
+          <path d="M 0 -7 C 4.5 -2, 5 4, 0 8 C -5 4, -4.5 -2, 0 -7 Z" fill="#e8ffff"></path>
+        </g>
+        <!-- Wordmark -->
+        <text x="210" y="102" text-anchor="middle" fill="#e8f8ff" font-size="38" font-weight="700" letter-spacing="10" style="font-family: var(--font-display);">ABYSSAL</text>
+        <text x="210" y="128" text-anchor="middle" fill="#48f0ff" font-size="19" font-weight="600" letter-spacing="15" style="font-family: var(--font-display);">ECHO</text>
+      </svg>
+
+      <p class="title-tagline">Listen to the dark</p>
+
+      <div class="title-cta-stack">
+        <button type="button" class="cta-primary" id="btn-start" data-start="true">
+          Dive Into the Abyss
+        </button>
+        <button type="button" class="cta-station" id="btn-shop-title">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 17h14M7 17V9a5 5 0 0 1 10 0v8M12 4V2M9 11h6"></path>
+            <circle cx="12" cy="11" r="2.2"></circle>
+          </svg>
+          <span>Research Station</span>
+          <span class="station-ready-note" id="title-station-note" style="display:none;">· Upgrade Ready</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="control-hint">
+      Drag or WASD Move · Tap or Space Echo Pulse · Hold Charged Pulse · P Pause · R Restart
+    </div>
+  </section>
+
+  <!-- Pause Modal -->
+  <section class="overlay-screen" id="screen-pause" aria-label="Game paused">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="pause-heading">
+      <h2 class="modal-title" id="pause-heading">Paused</h2>
+      <p class="modal-subtitle" id="pause-biome-label">Turquoise Reef</p>
+      <div class="modal-actions">
+        <button type="button" class="cta-primary" id="btn-resume">Resume Dive</button>
+        <div class="modal-actions-row">
+          <button type="button" class="cta-secondary" id="btn-pause-restart" title="Restart (R)">Restart (R)</button>
+          <button type="button" class="cta-secondary" id="btn-pause-title">Main Menu</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Game Over Screen -->
+  <section class="overlay-screen" id="screen-gameover" aria-label="Dive ended">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="gameover-heading">
+      <h2 class="modal-title" id="gameover-heading">Lost to the Deep</h2>
+      <p class="modal-subtitle" id="end-biome-reached">Turquoise Reef</p>
+
+      <div class="end-depth-hero">
+        <div class="end-depth-num" id="end-depth" data-testid="end-depth">0 m</div>
+        <div class="end-depth-label">Depth Reached</div>
+        <div class="new-record-note" id="end-new-record">New Best Depth</div>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat-item">
+          <span class="stat-val" id="end-best" data-testid="end-best">0 m</span>
+          <span class="stat-key">Best</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-val" id="end-score">0</span>
+          <span class="stat-key">Score</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-val" id="end-plankton">0</span>
+          <span class="stat-key">Plankton</span>
+        </div>
+      </div>
+
+      <p class="end-bank-note" id="end-bank-note">Plankton Bank: 0 pts</p>
+
+      <div class="modal-actions">
+        <button type="button" class="cta-primary" id="btn-restart" data-start="true">
+          Tap to dive again
+        </button>
+        <button type="button" class="cta-station" id="btn-shop-gameover" style="width:100%;">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 17h14M7 17V9a5 5 0 0 1 10 0v8M12 4V2M9 11h6"></path>
+            <circle cx="12" cy="11" r="2.2"></circle>
+          </svg>
+          <span>Research Station</span>
+          <span class="station-ready-note" id="end-station-note" style="display:none;">· Upgrade Ready</span>
+        </button>
+        <button type="button" class="cta-secondary" id="btn-gameover-menu" style="width:100%;">
+          Main Menu
+        </button>
+        <span class="tap-restart-hint">Press Space, Enter, or tap outside to dive again</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Underwater Research Station Shop Modal -->
+  <section class="overlay-screen" id="screen-shop" aria-label="Underwater research station">
+    <div class="modal-card shop-card" role="dialog" aria-modal="true" aria-labelledby="shop-heading">
+      <div class="shop-header">
+        <div class="shop-title-group">
+          <svg class="shop-emblem" viewBox="0 0 40 40" aria-hidden="true">
+            <circle cx="20" cy="20" r="18" fill="rgba(72,240,255,0.08)" stroke="rgba(72,240,255,0.38)" stroke-width="1.4"></circle>
+            <path d="M10 27h20M13 27v-9a7 7 0 0 1 14 0v9M20 11V7" fill="none" stroke="#5effc2" stroke-width="1.8" stroke-linecap="round"></path>
+            <circle cx="20" cy="18" r="3.4" fill="rgba(72,240,255,0.32)" stroke="#48f0ff" stroke-width="1.6"></circle>
+          </svg>
+          <div class="shop-heading-wrap">
+            <h2 class="shop-title" id="shop-heading">Research Station</h2>
+            <p class="shop-subtitle">Permanent bio-acoustic upgrades</p>
+          </div>
+        </div>
+        <div class="shop-bank">
+          <span class="shop-bank-val" id="shop-bank-val" data-testid="shop-bank">0</span>
+          <span class="shop-bank-label">Plankton pts</span>
+        </div>
+      </div>
+
+      <div class="shop-list" id="shop-list">
+        <!-- Upgrade 1: Sonar Power -->
+        <div class="shop-row" data-upgrade-row="sonar">
+          <div class="shop-row-info">
+            <svg class="shop-icon" viewBox="0 0 34 34" aria-hidden="true">
+              <circle cx="17" cy="17" r="14" fill="rgba(72,240,255,0.08)" stroke="rgba(72,240,255,0.28)" stroke-width="1.3"></circle>
+              <circle cx="17" cy="17" r="8.5" fill="none" stroke="#48f0ff" stroke-width="1.5" stroke-opacity="0.72"></circle>
+              <circle cx="17" cy="17" r="3.5" fill="#e8ffff"></circle>
+            </svg>
+            <div class="shop-details">
+              <div class="shop-name-line">
+                <span class="shop-name">Sonar Power</span>
+                <span class="shop-lvl" id="shop-lvl-sonar">Lv 0/5</span>
+              </div>
+              <p class="shop-desc">Wider echo wave reach and longer bioluminescent reveal.</p>
+              <span class="shop-stat-preview" id="shop-stat-sonar">100% reach · 100% reveal</span>
+              <div class="shop-pips" id="shop-pips-sonar" aria-hidden="true"></div>
+            </div>
+          </div>
+          <button type="button" class="shop-buy-btn" id="btn-buy-sonar" data-upgrade="sonar">
+            45 pts
+          </button>
+        </div>
+
+        <!-- Upgrade 2: Energy Regen -->
+        <div class="shop-row" data-upgrade-row="regen">
+          <div class="shop-row-info">
+            <svg class="shop-icon" viewBox="0 0 34 34" aria-hidden="true">
+              <circle cx="17" cy="17" r="14" fill="rgba(94,255,194,0.08)" stroke="rgba(94,255,194,0.3)" stroke-width="1.3"></circle>
+              <path d="M18.5 8.5L11.5 18h5.5l-1.5 7.5 7-9.5H17l1.5-7.5z" fill="rgba(94,255,194,0.28)" stroke="#5effc2" stroke-width="1.6" stroke-linejoin="round"></path>
+            </svg>
+            <div class="shop-details">
+              <div class="shop-name-line">
+                <span class="shop-name">Energy Regen</span>
+                <span class="shop-lvl" id="shop-lvl-regen">Lv 0/5</span>
+              </div>
+              <p class="shop-desc">Faster passive echo recovery and richer plankton energy.</p>
+              <span class="shop-stat-preview" id="shop-stat-regen">5.8/s regen · +16/plankton</span>
+              <div class="shop-pips" id="shop-pips-regen" aria-hidden="true"></div>
+            </div>
+          </div>
+          <button type="button" class="shop-buy-btn" id="btn-buy-regen" data-upgrade="regen">
+            40 pts
+          </button>
+        </div>
+
+        <!-- Upgrade 3: Hull Armor -->
+        <div class="shop-row" data-upgrade-row="armor">
+          <div class="shop-row-info">
+            <svg class="shop-icon" viewBox="0 0 34 34" aria-hidden="true">
+              <circle cx="17" cy="17" r="14" fill="rgba(240,110,255,0.08)" stroke="rgba(240,110,255,0.28)" stroke-width="1.3"></circle>
+              <path d="M17 8.5l7.5 3.2v5.4c0 4.6-3.1 7.7-7.5 9.2-4.4-1.5-7.5-4.6-7.5-9.2v-5.4L17 8.5z" fill="rgba(240,110,255,0.24)" stroke="#f06eff" stroke-width="1.6" stroke-linejoin="round"></path>
+            </svg>
+            <div class="shop-details">
+              <div class="shop-name-line">
+                <span class="shop-name">Hull Armor</span>
+                <span class="shop-lvl" id="shop-lvl-armor">Lv 0/3</span>
+              </div>
+              <p class="shop-desc">Reinforced outer membrane adding extra hull durability and longer impact shield.</p>
+              <span class="shop-stat-preview" id="shop-stat-armor">3 hull · 1.6s shield</span>
+              <div class="shop-pips" id="shop-pips-armor" aria-hidden="true"></div>
+            </div>
+          </div>
+          <button type="button" class="shop-buy-btn" id="btn-buy-armor" data-upgrade="armor">
+            75 pts
+          </button>
+        </div>
+      </div>
+
+      <div class="shop-footer">
+        <button type="button" class="cta-secondary" id="btn-shop-back">Back</button>
+        <button type="button" class="cta-primary" id="btn-shop-dive" data-start="true">Dive Now</button>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* =====================================================================
+         SECTION 1: PURE GAME CORE & CONFIGURATION (Testable Engine Rules)
+         ===================================================================== */
+      // ABYSSAL_CORE_START
+      const BIOMES = [
+        {
+          id: 'reef',
+          name: 'Turquoise Reef',
+          minDepth: 0,
+          bgTop: [2, 9, 18],
+          bgBottom: [5, 24, 34],
+          wallColor: [56, 242, 255],
+          accentColor: [94, 255, 194],
+          hazardColor: [240, 110, 255],
+          currentColor: [82, 232, 255],
+          droneFreq: 55,
+          droneFilter: 210
+        },
+        {
+          id: 'kelp',
+          name: 'Green Kelp Forest',
+          minDepth: 500,
+          bgTop: [2, 12, 11],
+          bgBottom: [6, 30, 24],
+          wallColor: [78, 255, 184],
+          accentColor: [184, 255, 110],
+          hazardColor: [255, 196, 86],
+          currentColor: [94, 255, 194],
+          droneFreq: 49,
+          droneFilter: 185
+        },
+        {
+          id: 'rift',
+          name: 'Reddish Volcanic Rift',
+          minDepth: 1000,
+          bgTop: [12, 3, 7],
+          bgBottom: [28, 8, 12],
+          wallColor: [255, 102, 124],
+          accentColor: [255, 184, 92],
+          hazardColor: [255, 84, 152],
+          currentColor: [255, 138, 102],
+          droneFreq: 43.65,
+          droneFilter: 245
+        },
+        {
+          id: 'abyss',
+          name: 'Violet Abyss',
+          minDepth: 1500,
+          bgTop: [5, 2, 14],
+          bgBottom: [18, 6, 36],
+          wallColor: [192, 132, 252],
+          accentColor: [88, 234, 255],
+          hazardColor: [255, 94, 212],
+          currentColor: [176, 126, 255],
+          droneFreq: 38.89,
+          droneFilter: 165
+        }
+      ];
+
+      const CONFIG = {
+        MAX_LIVES: 3,
+        MAX_ENERGY: 100,
+        MIN_PULSE_ENERGY: 14,
+        TAP_PULSE_COST: 18,
+        CHARGE_EXTRA_COST: 26,
+        ENERGY_REGEN_PER_SEC: 5.8,
+        PLANKTON_ENERGY: 16,
+        PLANKTON_BASE_POINTS: 15,
+        STEALTH_WINDOW_SEC: 3.2,
+        MAX_STEALTH_MULT: 5,
+        CHARGE_THRESHOLD_SEC: 0.24,
+        CHARGE_FULL_SEC: 0.95,
+        PLAYER_RADIUS: 11,
+        INVULN_DURATION: 1.6,
+        HITSTOP_DURATION: 0.055,
+        DEFEAT_BEAT_DURATION: 0.55,
+        PIXELS_PER_METER: 11,
+        BASE_SCROLL_SPEED: 205, // ~18.6 m/s opening speed -> reaches 500m in ~25-27s
+        MAX_SCROLL_SPEED: 385,
+        BIOME_INTERVAL_METERS: 500,
+        SLICE_HEIGHT: 44
+      };
+
+      const UPGRADES = {
+        sonar: {
+          id: 'sonar',
+          name: 'Sonar Power',
+          maxLevel: 5,
+          costs: [45, 95, 165, 260, 390]
+        },
+        regen: {
+          id: 'regen',
+          name: 'Energy Regen',
+          maxLevel: 5,
+          costs: [40, 85, 150, 240, 360]
+        },
+        armor: {
+          id: 'armor',
+          name: 'Hull Armor',
+          maxLevel: 3,
+          costs: [75, 180, 340]
+        }
+      };
+
+      const AbyssalCore = {
+        BIOMES,
+        CONFIG,
+        UPGRADES,
+
+        normalizeUpgrades(raw) {
+          const src = raw && typeof raw === 'object' ? raw : {};
+          return {
+            sonar: this.clamp(Math.floor(Number(src.sonar) || 0), 0, UPGRADES.sonar.maxLevel),
+            regen: this.clamp(Math.floor(Number(src.regen) || 0), 0, UPGRADES.regen.maxLevel),
+            armor: this.clamp(Math.floor(Number(src.armor) || 0), 0, UPGRADES.armor.maxLevel)
+          };
+        },
+
+        getUpgradeCost(upgradeId, currentLevel) {
+          const def = UPGRADES[upgradeId];
+          if (!def || currentLevel < 0 || currentLevel >= def.maxLevel) return null;
+          return def.costs[currentLevel];
+        },
+
+        getUpgradeModifiers(upgrades) {
+          const u = this.normalizeUpgrades(upgrades);
+          return {
+            sonarRadiusMult: 1 + u.sonar * 0.12,
+            sonarRevealMult: 1 + u.sonar * 0.14,
+            regenPerSec: CONFIG.ENERGY_REGEN_PER_SEC * (1 + u.regen * 0.22),
+            planktonEnergy: CONFIG.PLANKTON_ENERGY + u.regen * 2,
+            maxLives: CONFIG.MAX_LIVES + u.armor,
+            invulnDuration: CONFIG.INVULN_DURATION + u.armor * 0.25
+          };
+        },
+
+        purchaseUpgrade(bankPoints, upgrades, upgradeId) {
+          const normalized = this.normalizeUpgrades(upgrades);
+          const bank = Math.max(0, Math.floor(Number(bankPoints) || 0));
+          const def = UPGRADES[upgradeId];
+          if (!def) return { purchased: false, bank, upgrades: normalized, cost: null };
+          const currentLevel = normalized[upgradeId];
+          const cost = this.getUpgradeCost(upgradeId, currentLevel);
+          if (cost === null || bank < cost) {
+            return { purchased: false, bank, upgrades: normalized, cost };
+          }
+          const nextUpgrades = { ...normalized, [upgradeId]: currentLevel + 1 };
+          return {
+            purchased: true,
+            bank: bank - cost,
+            upgrades: nextUpgrades,
+            cost
+          };
+        },
+
+        hasAffordableUpgrade(bankPoints, upgrades) {
+          const normalized = this.normalizeUpgrades(upgrades);
+          const bank = Math.max(0, Math.floor(Number(bankPoints) || 0));
+          const keys = Object.keys(UPGRADES);
+          for (let i = 0; i < keys.length; i++) {
+            const cost = this.getUpgradeCost(keys[i], normalized[keys[i]]);
+            if (cost !== null && bank >= cost) return true;
+          }
+          return false;
+        },
+
+        clamp(val, min, max) {
+          return val < min ? min : (val > max ? max : val);
+        },
+
+        clampDt(rawDt) {
+          if (!Number.isFinite(rawDt) || rawDt <= 0) return 0;
+          return rawDt > 0.05 ? 0.05 : rawDt;
+        },
+
+        lerp(a, b, t) {
+          return a + (b - a) * t;
+        },
+
+        getBiomeIndex(depthMeters) {
+          const idx = Math.floor(Math.max(0, depthMeters) / CONFIG.BIOME_INTERVAL_METERS);
+          return idx % BIOMES.length;
+        },
+
+        getBiome(depthMeters) {
+          return BIOMES[this.getBiomeIndex(depthMeters)];
+        },
+
+        getDifficulty(depthMeters) {
+          // Smooth 0..1 difficulty curve across 0..2200 meters, approachable opening
+          const d = Math.max(0, depthMeters);
+          const scrollSpeed = Math.min(
+            CONFIG.MAX_SCROLL_SPEED,
+            CONFIG.BASE_SCROLL_SPEED + d * 0.085
+          );
+          const narrowFactor = this.clamp(d / 1800, 0, 1);
+          const hazardDensity = this.clamp(0.24 + (d / 1400) * 0.72, 0.24, 0.96);
+          const currentChance = this.clamp(0.14 + (d / 1500) * 0.42, 0.14, 0.56);
+          return { scrollSpeed, narrowFactor, hazardDensity, currentChance };
+        },
+
+        computePulseParams(energy, chargeRatio, viewportMinDim, upgrades) {
+          const clampedCharge = this.clamp(chargeRatio, 0, 1);
+          if (energy < CONFIG.MIN_PULSE_ENERGY) {
+            return null; // Navigating blind: insufficient energy
+          }
+          const mods = this.getUpgradeModifiers(upgrades);
+          const isCharged = clampedCharge >= 0.12;
+          const rawCost = isCharged
+            ? CONFIG.TAP_PULSE_COST + clampedCharge * CONFIG.CHARGE_EXTRA_COST
+            : CONFIG.TAP_PULSE_COST;
+          const cost = Math.min(energy, rawCost);
+          const effectiveCharge = isCharged
+            ? this.clamp((cost - CONFIG.TAP_PULSE_COST) / CONFIG.CHARGE_EXTRA_COST, 0, 1)
+            : 0;
+          const scale = Math.max(360, viewportMinDim || 720);
+          const baseRadius = isCharged
+            ? scale * (0.46 + effectiveCharge * 0.34)
+            : scale * 0.38;
+          const maxRadius = baseRadius * mods.sonarRadiusMult;
+          const speed = (isCharged ? 340 + effectiveCharge * 120 : 310) * (1 + (mods.sonarRadiusMult - 1) * 0.45);
+          const baseReveal = isCharged
+            ? 3.8 + effectiveCharge * 2.4
+            : 2.75;
+          const revealDuration = baseReveal * mods.sonarRevealMult;
+          return {
+            cost,
+            isCharged,
+            charge: effectiveCharge,
+            maxRadius,
+            speed,
+            revealDuration
+          };
+        },
+
+        regenerateEnergy(energy, dt, upgrades) {
+          const mods = this.getUpgradeModifiers(upgrades);
+          return Math.min(CONFIG.MAX_ENERGY, energy + mods.regenPerSec * dt);
+        },
+
+        computePlanktonReward(currentEnergy, timeSinceLastPulse, currentStreak, upgrades) {
+          const mods = this.getUpgradeModifiers(upgrades);
+          const isStealth = timeSinceLastPulse >= CONFIG.STEALTH_WINDOW_SEC;
+          const nextStreak = isStealth
+            ? Math.min(CONFIG.MAX_STEALTH_MULT, Math.max(2, currentStreak + 1))
+            : 1;
+          const points = CONFIG.PLANKTON_BASE_POINTS * nextStreak;
+          const nextEnergy = Math.min(CONFIG.MAX_ENERGY, currentEnergy + mods.planktonEnergy);
+          return {
+            points,
+            nextEnergy,
+            nextStreak,
+            isStealth
+          };
+        },
+
+        generateTunnelSlice(prevCenterX, arenaWidth, depthMeters, rand01) {
+          const diff = this.getDifficulty(depthMeters);
+          // Opening 160m stays generously wide so player survives first seconds easily
+          const safeOpeningBoost = depthMeters < 160 ? (1 - depthMeters / 160) * 0.16 : 0;
+          const minGapPx = Math.max(118, CONFIG.PLAYER_RADIUS * 8.2);
+          const targetGapRatio = this.lerp(0.50, 0.25, diff.narrowFactor) + safeOpeningBoost;
+          const gapWidth = Math.max(minGapPx, Math.min(arenaWidth * 0.72, arenaWidth * targetGapRatio));
+
+          const margin = Math.max(44, arenaWidth * 0.09);
+          const halfGap = gapWidth * 0.5;
+          const minCenter = margin + halfGap;
+          const maxCenter = Math.max(minCenter, arenaWidth - margin - halfGap);
+
+          // Gently meander safe corridor center
+          const maxShift = Math.min(arenaWidth * 0.14, 72 + diff.narrowFactor * 52);
+          const rawShift = (rand01 - 0.5) * 2 * maxShift;
+          // In the first 90m keep center near the middle so no-input start is safe
+          const centerPull = depthMeters < 90 ? (arenaWidth * 0.5 - prevCenterX) * 0.35 : 0;
+          const centerX = this.clamp(prevCenterX + rawShift + centerPull, minCenter, maxCenter);
+
+          return {
+            leftX: centerX - halfGap,
+            rightX: centerX + halfGap,
+            centerX,
+            gapWidth
+          };
+        },
+
+        reactHazardToPulse(hazard, pulseX, pulseY, isCharged) {
+          const dx = pulseX - hazard.x;
+          const dy = pulseY - hazard.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          if (hazard.type === 'jellyfish') {
+            // Jellyfish are drawn toward the origin of the sonar ping
+            return {
+              alert: 1,
+              telegraph: 0.32,
+              targetX: pulseX,
+              targetY: pulseY,
+              agitation: isCharged ? 1.45 : 1.0
+            };
+          }
+          if (hazard.type === 'sleeper') {
+            // Sleeping fish wake up and prepare to dart perpendicular/toward noise
+            const dashDirX = dx / dist;
+            const dashDirY = (dy / dist) * 0.65;
+            const mag = Math.hypot(dashDirX, dashDirY) || 1;
+            return {
+              awake: true,
+              telegraph: 0.44,
+              dashVx: (dashDirX / mag) * (isCharged ? 275 : 225),
+              dashVy: (dashDirY / mag) * (isCharged ? 165 : 130)
+            };
+          }
+          if (hazard.type === 'coral') {
+            // Screeching coral prepares to emit a secondary acoustic wave
+            if (hazard.cooldown <= 0) {
+              return {
+                triggered: true,
+                telegraph: 0.22,
+                cooldown: 4.5
+              };
+            }
+          }
+          return null;
+        },
+
+        applyDamage(state) {
+          if (state.invulnTimer > 0 || state.lives <= 0) {
+            return { tookDamage: false, lives: state.lives, gameOver: state.lives <= 0 };
+          }
+          const nextLives = Math.max(0, state.lives - 1);
+          return {
+            tookDamage: true,
+            lives: nextLives,
+            gameOver: nextLives === 0
+          };
+        }
+      };
+      // ABYSSAL_CORE_END
+
+      /* =====================================================================
+         SECTION 2: PROCEDURAL WEB AUDIO ENGINE (No External Audio Files)
+         ===================================================================== */
+      class AbyssalAudio {
+        constructor() {
+          this.ctx = null;
+          this.master = null;
+          this.reverbInput = null;
+          this.droneOsc1 = null;
+          this.droneOsc2 = null;
+          this.droneFilter = null;
+          this.droneGain = null;
+          this.chargeOsc = null;
+          this.chargeGain = null;
+          this.muted = false;
+          this.unlocked = false;
+          this.currentBiomeIdx = 0;
+
+          try {
+            this.muted = localStorage.getItem('abyssal_echo_muted') === '1';
+          } catch (_) {
+            this.muted = false;
+          }
+        }
+
+        init() {
+          if (this.unlocked) {
+            if (this.ctx && this.ctx.state === 'suspended') {
+              this.ctx.resume().catch(() => {});
+            }
+            return;
+          }
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          try {
+            this.ctx = new AudioCtx();
+            this.master = this.ctx.createGain();
+            this.master.gain.value = this.muted ? 0 : 0.72;
+            this.master.connect(this.ctx.destination);
+
+            // Synthesized multi-tap cavernous underwater reverb
+            this.reverbInput = this.ctx.createGain();
+            this.reverbInput.gain.value = 0.52;
+            const reverbFilter = this.ctx.createBiquadFilter();
+            reverbFilter.type = 'lowpass';
+            reverbFilter.frequency.value = 1150;
+
+            const delays = [0.17, 0.31, 0.49];
+            delays.forEach((time, i) => {
+              const d = this.ctx.createDelay(1.0);
+              d.delayTime.value = time;
+              const fb = this.ctx.createGain();
+              fb.gain.value = 0.36 - i * 0.05;
+              const lp = this.ctx.createBiquadFilter();
+              lp.type = 'lowpass';
+              lp.frequency.value = 900 - i * 160;
+              this.reverbInput.connect(d);
+              d.connect(lp);
+              lp.connect(fb);
+              fb.connect(d);
+              lp.connect(reverbFilter);
+            });
+            reverbFilter.connect(this.master);
+
+            // Continuous underwater ambient drone
+            this.droneGain = this.ctx.createGain();
+            this.droneGain.gain.value = 0.0001;
+            this.droneFilter = this.ctx.createBiquadFilter();
+            this.droneFilter.type = 'lowpass';
+            this.droneFilter.frequency.value = BIOMES[0].droneFilter;
+            this.droneFilter.Q.value = 2.4;
+
+            this.droneOsc1 = this.ctx.createOscillator();
+            this.droneOsc1.type = 'sine';
+            this.droneOsc1.frequency.value = BIOMES[0].droneFreq;
+
+            this.droneOsc2 = this.ctx.createOscillator();
+            this.droneOsc2.type = 'triangle';
+            this.droneOsc2.frequency.value = BIOMES[0].droneFreq * 1.498; // resonant fifth
+
+            const osc2Gain = this.ctx.createGain();
+            osc2Gain.gain.value = 0.28;
+
+            // Slow LFO breathing on drone filter
+            const lfo = this.ctx.createOscillator();
+            lfo.type = 'sine';
+            lfo.frequency.value = 0.14;
+            const lfoGain = this.ctx.createGain();
+            lfoGain.gain.value = 48;
+            lfo.connect(lfoGain);
+            lfoGain.connect(this.droneFilter.frequency);
+
+            this.droneOsc1.connect(this.droneFilter);
+            this.droneOsc2.connect(osc2Gain);
+            osc2Gain.connect(this.droneFilter);
+            this.droneFilter.connect(this.droneGain);
+            this.droneGain.connect(this.master);
+
+            this.droneOsc1.start();
+            this.droneOsc2.start();
+            lfo.start();
+
+            this.unlocked = true;
+          } catch (_) {
+            // Audio unavailable
+          }
+        }
+
+        setMuted(muted) {
+          this.muted = !!muted;
+          try {
+            localStorage.setItem('abyssal_echo_muted', this.muted ? '1' : '0');
+          } catch (_) {}
+          if (this.master && this.ctx) {
+            this.master.gain.setTargetAtTime(this.muted ? 0 : 0.72, this.ctx.currentTime, 0.04);
+          }
+        }
+
+        setAmbientActive(active, biomeIdx) {
+          if (!this.unlocked || !this.ctx || !this.droneGain) return;
+          const now = this.ctx.currentTime;
+          this.droneGain.gain.setTargetAtTime(active ? 0.13 : 0.0001, now, active ? 0.45 : 0.15);
+          if (typeof biomeIdx === 'number' && biomeIdx !== this.currentBiomeIdx) {
+            this.currentBiomeIdx = biomeIdx;
+            const b = BIOMES[biomeIdx % BIOMES.length];
+            this.droneOsc1.frequency.setTargetAtTime(b.droneFreq, now, 0.9);
+            this.droneOsc2.frequency.setTargetAtTime(b.droneFreq * 1.498, now, 0.9);
+            this.droneFilter.frequency.setTargetAtTime(b.droneFilter, now, 0.9);
+          }
+        }
+
+        playSonarPing(chargeRatio) {
+          if (!this.unlocked || this.muted || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          const isCharged = chargeRatio > 0.12;
+          const baseFreq = isCharged ? 235 - chargeRatio * 65 : 320 + (Math.random() - 0.5) * 20;
+
+          // Deep resonant sine core
+          const osc = this.ctx.createOscillator();
+          const harmonic = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          const harmGain = this.ctx.createGain();
+
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(baseFreq, now);
+          osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.64, now + (isCharged ? 0.85 : 0.42));
+
+          harmonic.type = 'triangle';
+          harmonic.frequency.setValueAtTime(baseFreq * 2.01, now);
+          harmonic.frequency.exponentialRampToValueAtTime(baseFreq * 1.32, now + 0.35);
+
+          const peak = isCharged ? 0.34 : 0.24;
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(peak, now + 0.014);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + (isCharged ? 1.25 : 0.72));
+
+          harmGain.gain.setValueAtTime(0.0001, now);
+          harmGain.gain.linearRampToValueAtTime(peak * 0.28, now + 0.01);
+          harmGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+
+          osc.connect(gain);
+          harmonic.connect(harmGain);
+          harmGain.connect(gain);
+          gain.connect(this.master);
+          gain.connect(this.reverbInput);
+
+          osc.start(now);
+          harmonic.start(now);
+          osc.stop(now + 1.35);
+          harmonic.stop(now + 0.4);
+        }
+
+        updateChargeHum(active, ratio) {
+          if (!this.unlocked || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          if (active && !this.muted) {
+            if (!this.chargeOsc) {
+              this.chargeOsc = this.ctx.createOscillator();
+              this.chargeGain = this.ctx.createGain();
+              this.chargeOsc.type = 'sine';
+              this.chargeOsc.frequency.value = 140;
+              this.chargeGain.gain.value = 0.0001;
+              this.chargeOsc.connect(this.chargeGain);
+              this.chargeGain.connect(this.master);
+              this.chargeOsc.start(now);
+            }
+            this.chargeOsc.frequency.setTargetAtTime(140 + ratio * 155, now, 0.04);
+            this.chargeGain.gain.setTargetAtTime(0.045 + ratio * 0.06, now, 0.05);
+          } else if (this.chargeOsc) {
+            const o = this.chargeOsc;
+            const g = this.chargeGain;
+            this.chargeOsc = null;
+            this.chargeGain = null;
+            g.gain.setTargetAtTime(0.0001, now, 0.03);
+            setTimeout(() => {
+              try { o.stop(); o.disconnect(); g.disconnect(); } catch (_) {}
+            }, 120);
+          }
+        }
+
+        playPlankton(stealthStreak) {
+          if (!this.unlocked || this.muted || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          // Pentatonic ascending chimes for stealth streaks
+          const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+          const freq = scale[Math.min(scale.length - 1, Math.max(0, stealthStreak - 1))] * (0.98 + Math.random() * 0.04);
+
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+          osc.frequency.exponentialRampToValueAtTime(freq * 1.12, now + 0.14);
+
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(0.16, now + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+
+          osc.connect(gain);
+          gain.connect(this.master);
+          gain.connect(this.reverbInput);
+          osc.start(now);
+          osc.stop(now + 0.32);
+        }
+
+        playDamage(isFatal) {
+          if (!this.unlocked || this.muted || !this.ctx) return;
+          const now = this.ctx.currentTime;
+
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(isFatal ? 120 : 155, now);
+          osc.frequency.exponentialRampToValueAtTime(34, now + (isFatal ? 0.55 : 0.28));
+
+          const lp = this.ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.setValueAtTime(420, now);
+          lp.frequency.exponentialRampToValueAtTime(90, now + 0.3);
+
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(isFatal ? 0.36 : 0.28, now + 0.008);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + (isFatal ? 0.62 : 0.34));
+
+          osc.connect(lp);
+          lp.connect(gain);
+          gain.connect(this.master);
+          osc.start(now);
+          osc.stop(now + 0.66);
+        }
+
+        playCoralScreech() {
+          if (!this.unlocked || this.muted || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc1 = this.ctx.createOscillator();
+          const osc2 = this.ctx.createOscillator();
+          const bp = this.ctx.createBiquadFilter();
+          const gain = this.ctx.createGain();
+
+          osc1.type = 'triangle';
+          osc2.type = 'sine';
+          osc1.frequency.setValueAtTime(640, now);
+          osc1.frequency.exponentialRampToValueAtTime(1180, now + 0.14);
+          osc1.frequency.exponentialRampToValueAtTime(490, now + 0.52);
+
+          osc2.frequency.setValueAtTime(910, now);
+          osc2.frequency.exponentialRampToValueAtTime(1520, now + 0.18);
+          osc2.frequency.exponentialRampToValueAtTime(620, now + 0.52);
+
+          bp.type = 'bandpass';
+          bp.frequency.value = 980;
+          bp.Q.value = 3.2;
+
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(0.18, now + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.56);
+
+          osc1.connect(bp);
+          osc2.connect(bp);
+          bp.connect(gain);
+          gain.connect(this.master);
+          gain.connect(this.reverbInput);
+
+          osc1.start(now);
+          osc2.start(now);
+          osc1.stop(now + 0.6);
+          osc2.stop(now + 0.6);
+        }
+
+        playEmptyClick() {
+          if (!this.unlocked || this.muted || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(110, now);
+          osc.frequency.exponentialRampToValueAtTime(65, now + 0.08);
+          gain.gain.setValueAtTime(0.09, now);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+          osc.connect(gain);
+          gain.connect(this.master);
+          osc.start(now);
+          osc.stop(now + 0.1);
+        }
+
+        playUpgrade() {
+          if (!this.unlocked || this.muted || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          const notes = [440, 554.37, 659.25, 880];
+          notes.forEach((freq, idx) => {
+            const t = now + idx * 0.055;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = idx === notes.length - 1 ? 'triangle' : 'sine';
+            osc.frequency.setValueAtTime(freq, t);
+            gain.gain.setValueAtTime(0.0001, t);
+            gain.gain.linearRampToValueAtTime(0.14, t + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+            osc.connect(gain);
+            gain.connect(this.master);
+            gain.connect(this.reverbInput);
+            osc.start(t);
+            osc.stop(t + 0.38);
+          });
+        }
+      }
+
+      /* =====================================================================
+         SECTION 3: ZERO-GC OBJECT POOLS (Particles, Floating Text, Pulses)
+         ===================================================================== */
+      const MAX_PARTICLES = 420;
+      const particlePool = new Array(MAX_PARTICLES);
+      for (let i = 0; i < MAX_PARTICLES; i++) {
+        particlePool[i] = {
+          active: false, x: 0, y: 0, vx: 0, vy: 0,
+          life: 0, maxLife: 1, size: 2,
+          r: 72, g: 240, b: 255, alpha: 1, drag: 0.96
+        };
+      }
+      let particleCursor = 0;
+
+      function spawnParticle(x, y, vx, vy, size, life, rgb, drag = 0.95) {
+        const p = particlePool[particleCursor];
+        particleCursor = (particleCursor + 1) % MAX_PARTICLES;
+        p.active = true;
+        p.x = x;
+        p.y = y;
+        p.vx = vx;
+        p.vy = vy;
+        p.size = size;
+        p.life = life;
+        p.maxLife = life;
+        p.r = rgb[0];
+        p.g = rgb[1];
+        p.b = rgb[2];
+        p.alpha = 1;
+        p.drag = drag;
+      }
+
+      const MAX_TEXTS = 18;
+      const textPool = new Array(MAX_TEXTS);
+      for (let i = 0; i < MAX_TEXTS; i++) {
+        textPool[i] = { active: false, x: 0, y: 0, vy: -32, text: '', life: 0, maxLife: 1, color: '#ffd970' };
+      }
+      let textCursor = 0;
+
+      function spawnFloatingText(x, y, text, color) {
+        const t = textPool[textCursor];
+        textCursor = (textCursor + 1) % MAX_TEXTS;
+        t.active = true;
+        t.x = x;
+        t.y = y;
+        t.vy = -44;
+        t.text = text;
+        t.life = 1.05;
+        t.maxLife = 1.05;
+        t.color = color || '#ffd970';
+      }
+
+      const MAX_PULSES = 14;
+      const pulsePool = new Array(MAX_PULSES);
+      for (let i = 0; i < MAX_PULSES; i++) {
+        pulsePool[i] = {
+          active: false, x: 0, y: 0, originYWorld: 0,
+          radius: 0, prevRadius: 0, maxRadius: 300,
+          speed: 300, revealDuration: 2.8,
+          isCharged: false, isCoral: false,
+          r: 72, g: 240, b: 255, seed: 0
+        };
+      }
+      let pulseCursor = 0;
+
+      function spawnPulseWave(x, y, maxRadius, speed, revealDuration, isCharged, isCoral, rgb) {
+        const w = pulsePool[pulseCursor];
+        pulseCursor = (pulseCursor + 1) % MAX_PULSES;
+        w.active = true;
+        w.x = x;
+        w.y = y;
+        w.radius = 6;
+        w.prevRadius = 0;
+        w.maxRadius = maxRadius;
+        w.speed = speed;
+        w.revealDuration = revealDuration;
+        w.isCharged = isCharged;
+        w.isCoral = isCoral;
+        w.r = rgb[0];
+        w.g = rgb[1];
+        w.b = rgb[2];
+        w.seed = Math.random() * 100;
+        return w;
+      }
+
+      /* =====================================================================
+         SECTION 4: DOM REFERENCES & STORAGE
+         ===================================================================== */
+      const canvas = document.getElementById('game-canvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+
+      const dom = {
+        depth: document.getElementById('hud-depth'),
+        biome: document.getElementById('hud-biome'),
+        score: document.getElementById('hud-score'),
+        stealth: document.getElementById('hud-stealth'),
+        best: document.getElementById('hud-best'),
+        livesWrap: document.getElementById('hud-lives'),
+        lives: Array.from(document.querySelectorAll('#hud-lives .life-dot')),
+        energyFill: document.getElementById('energy-arc-fill'),
+        energyGhost: document.getElementById('energy-arc-ghost'),
+        energyCharge: document.getElementById('energy-arc-charge'),
+        energyPct: document.getElementById('energy-pct'),
+        energyStatus: document.getElementById('energy-status-text'),
+        energyLabelRow: document.getElementById('energy-label-row'),
+        tutorial: document.getElementById('tutorial-banner'),
+        biomeToast: document.getElementById('biome-toast'),
+        biomeToastDepth: document.getElementById('biome-toast-depth'),
+        biomeToastName: document.getElementById('biome-toast-name'),
+        titleBest: document.getElementById('title-best-record'),
+        pauseBiome: document.getElementById('pause-biome-label'),
+        endDepth: document.getElementById('end-depth'),
+        endBest: document.getElementById('end-best'),
+        endScore: document.getElementById('end-score'),
+        endPlankton: document.getElementById('end-plankton'),
+        endBiome: document.getElementById('end-biome-reached'),
+        endNewRecord: document.getElementById('end-new-record'),
+        endBankNote: document.getElementById('end-bank-note'),
+        btnStart: document.getElementById('btn-start'),
+        btnPause: document.getElementById('btn-pause'),
+        btnMenuHud: document.getElementById('btn-menu-hud'),
+        btnResume: document.getElementById('btn-resume'),
+        btnPauseRestart: document.getElementById('btn-pause-restart'),
+        btnPauseTitle: document.getElementById('btn-pause-title'),
+        btnRestart: document.getElementById('btn-restart'),
+        btnGameOverMenu: document.getElementById('btn-gameover-menu'),
+        btnMuteHud: document.getElementById('btn-mute-hud'),
+        btnMuteTitle: document.getElementById('btn-mute-title'),
+        screenGameOver: document.getElementById('screen-gameover'),
+        btnShopTitle: document.getElementById('btn-shop-title'),
+        btnShopGameOver: document.getElementById('btn-shop-gameover'),
+        titleStationNote: document.getElementById('title-station-note'),
+        endStationNote: document.getElementById('end-station-note'),
+        shopBankVal: document.getElementById('shop-bank-val'),
+        btnShopBack: document.getElementById('btn-shop-back'),
+        btnShopDive: document.getElementById('btn-shop-dive'),
+        shopBuyButtons: Array.from(document.querySelectorAll('.shop-buy-btn')),
+        shopRows: {
+          sonar: document.querySelector('[data-upgrade-row="sonar"]'),
+          regen: document.querySelector('[data-upgrade-row="regen"]'),
+          armor: document.querySelector('[data-upgrade-row="armor"]')
+        },
+        shopLvl: {
+          sonar: document.getElementById('shop-lvl-sonar'),
+          regen: document.getElementById('shop-lvl-regen'),
+          armor: document.getElementById('shop-lvl-armor')
+        },
+        shopStat: {
+          sonar: document.getElementById('shop-stat-sonar'),
+          regen: document.getElementById('shop-stat-regen'),
+          armor: document.getElementById('shop-stat-armor')
+        },
+        shopPips: {
+          sonar: document.getElementById('shop-pips-sonar'),
+          regen: document.getElementById('shop-pips-regen'),
+          armor: document.getElementById('shop-pips-armor')
+        },
+        shopBuy: {
+          sonar: document.getElementById('btn-buy-sonar'),
+          regen: document.getElementById('btn-buy-regen'),
+          armor: document.getElementById('btn-buy-armor')
+        }
+      };
+
+      const STORAGE_BEST_DEPTH = 'abyssal_echo_best_depth_v1';
+      const STORAGE_BEST_SCORE = 'abyssal_echo_best_score_v1';
+      const STORAGE_PLANKTON_BANK = 'abyssal_echo_plankton_bank_v1';
+      const STORAGE_UPGRADES = 'abyssal_echo_upgrades_v1';
+
+      function loadBest() {
+        try {
+          return {
+            depth: Math.max(0, parseInt(localStorage.getItem(STORAGE_BEST_DEPTH) || '0', 10) || 0),
+            score: Math.max(0, parseInt(localStorage.getItem(STORAGE_BEST_SCORE) || '0', 10) || 0)
+          };
+        } catch (_) {
+          return { depth: 0, score: 0 };
+        }
+      }
+
+      function saveBest(depth, score) {
+        try {
+          localStorage.setItem(STORAGE_BEST_DEPTH, String(Math.round(depth)));
+          localStorage.setItem(STORAGE_BEST_SCORE, String(Math.round(score)));
+        } catch (_) {}
+      }
+
+      function loadStationData() {
+        try {
+          const bank = Math.max(0, parseInt(localStorage.getItem(STORAGE_PLANKTON_BANK) || '0', 10) || 0);
+          const rawUpgrades = JSON.parse(localStorage.getItem(STORAGE_UPGRADES) || '{}');
+          return {
+            bank,
+            upgrades: AbyssalCore.normalizeUpgrades(rawUpgrades)
+          };
+        } catch (_) {
+          return {
+            bank: 0,
+            upgrades: AbyssalCore.normalizeUpgrades({})
+          };
+        }
+      }
+
+      function saveStationData(bank, upgrades) {
+        try {
+          localStorage.setItem(STORAGE_PLANKTON_BANK, String(Math.max(0, Math.round(bank))));
+          localStorage.setItem(STORAGE_UPGRADES, JSON.stringify(AbyssalCore.normalizeUpgrades(upgrades)));
+        } catch (_) {}
+      }
+
+      /* =====================================================================
+         SECTION 5: GAME STATE & WORLD CONTAINERS
+         ===================================================================== */
+      const audio = new AbyssalAudio();
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      const bestRecord = loadBest();
+      const stationData = loadStationData();
+      let shopReturnMode = 'title';
+
+      // Ambient marine snow (persistent across all states)
+      const snowParticles = [];
+      function initMarineSnow() {
+        snowParticles.length = 0;
+        const count = Math.min(85, Math.max(42, Math.floor((viewW * viewH) / 14000)));
+        for (let i = 0; i < count; i++) {
+          snowParticles.push({
+            x: Math.random() * viewW,
+            y: Math.random() * viewH,
+            size: 0.7 + Math.random() * 1.9,
+            speed: 10 + Math.random() * 28,
+            drift: (Math.random() - 0.5) * 14,
+            phase: Math.random() * Math.PI * 2,
+            alpha: 0.12 + Math.random() * 0.28
+          });
+        }
+      }
+
+      // Smoothly interpolated biome visual palette
+      const activePalette = {
+        bgTop: [...BIOMES[0].bgTop],
+        bgBottom: [...BIOMES[0].bgBottom],
+        wall: [...BIOMES[0].wallColor],
+        accent: [...BIOMES[0].accentColor],
+        hazard: [...BIOMES[0].hazardColor],
+        current: [...BIOMES[0].currentColor]
+      };
+
+      const state = {
+        mode: 'title', // 'title' | 'playing' | 'paused' | 'gameover'
+        time: 0,
+        runTime: 0,
+        depthMeters: 0,
+        bonusPoints: 0,
+        planktonCount: 0,
+        stealthStreak: 1,
+        timeSincePulse: 10,
+        biomeIdx: 0,
+        lastAnnouncedBiome: 0,
+        biomeToastTimer: 0,
+        tutorialTimer: 0,
+
+        lives: CONFIG.MAX_LIVES,
+        energy: CONFIG.MAX_ENERGY,
+        energyGhost: CONFIG.MAX_ENERGY,
+        invulnTimer: 0,
+        hitstopTimer: 0,
+        defeatTimer: 0,
+        pendingGameOver: false,
+        trauma: 0,
+        titlePulseTimer: 1.1,
+
+        // Player creature physics
+        player: {
+          x: 0,
+          y: 0,
+          vx: 0,
+          vy: 0,
+          angle: Math.PI * 0.5,
+          squashX: 1,
+          squashY: 1,
+          trailTimer: 0,
+          hitFlash: 0
+        },
+
+        // Procedural world entities (screen-relative Y, scrolling upward as player descends)
+        slices: [],
+        nextSliceY: 0,
+        lastCenterX: 0,
+        sliceCounter: 0,
+        hazards: [],
+        plankton: [],
+        currents: [],
+        gapBeacon: {
+          x: 0,
+          y: 0,
+          reveal: 0
+        },
+
+        // Cached HUD values to avoid unnecessary DOM writes
+        lastHudDepth: -1,
+        lastHudScore: -1,
+        lastHudEnergy: -1,
+        lastHudArcEnergy: -1,
+        lastHudArcGhost: -1,
+        lastHudCharging: false,
+        lastHudBiome: '',
+        lastHudStealth: -1,
+        lastHudBlind: false
+      };
+
+      // Unified Input Hub
+      const input = {
+        keys: new Set(),
+        pointerActive: false,
+        pointerId: null,
+        pointerX: 0,
+        pointerY: 0,
+        pointerIsTouch: false,
+        pressActive: false,
+        pressStartX: 0,
+        pressStartY: 0,
+        pressMoved: false,
+        pressDuration: 0,
+        spaceHeld: false,
+        spaceDuration: 0,
+        charging: false,
+        chargeRatio: 0
+      };
+
+      /* =====================================================================
+         SECTION 6: PROCEDURAL WORLD GENERATION
+         ===================================================================== */
+      function resetWorld() {
+        state.slices.length = 0;
+        state.hazards.length = 0;
+        state.plankton.length = 0;
+        state.currents.length = 0;
+        for (let i = 0; i < MAX_PULSES; i++) pulsePool[i].active = false;
+        for (let i = 0; i < MAX_PARTICLES; i++) particlePool[i].active = false;
+        for (let i = 0; i < MAX_TEXTS; i++) textPool[i].active = false;
+
+        state.depthMeters = 0;
+        state.bonusPoints = 0;
+        state.planktonCount = 0;
+        state.stealthStreak = 1;
+        state.timeSincePulse = CONFIG.STEALTH_WINDOW_SEC;
+        state.biomeIdx = 0;
+        state.lastAnnouncedBiome = 0;
+        state.biomeToastTimer = 0;
+        state.runTime = 0;
+        state.tutorialTimer = 3.2;
+
+        const mods = AbyssalCore.getUpgradeModifiers(stationData.upgrades);
+        state.lives = mods.maxLives;
+        state.energy = CONFIG.MAX_ENERGY;
+        state.energyGhost = CONFIG.MAX_ENERGY;
+        state.invulnTimer = 0;
+        state.hitstopTimer = 0;
+        state.defeatTimer = 0;
+        state.pendingGameOver = false;
+        state.trauma = 0;
+
+        state.player.x = viewW * 0.5;
+        state.player.y = viewH * 0.34;
+        state.player.vx = 0;
+        state.player.vy = 0;
+        state.player.angle = Math.PI * 0.5;
+        state.player.squashX = 1;
+        state.player.squashY = 1;
+        state.player.hitFlash = 0;
+
+        state.lastCenterX = viewW * 0.5;
+        state.sliceCounter = 0;
+        state.nextSliceY = -CONFIG.SLICE_HEIGHT * 2;
+        state.gapBeacon.x = viewW * 0.5;
+        state.gapBeacon.y = viewH * 0.72;
+        state.gapBeacon.reveal = 0;
+
+        // Reset palette immediately to Turquoise Reef
+        activePalette.bgTop = [...BIOMES[0].bgTop];
+        activePalette.bgBottom = [...BIOMES[0].bgBottom];
+        activePalette.wall = [...BIOMES[0].wallColor];
+        activePalette.accent = [...BIOMES[0].accentColor];
+        activePalette.hazard = [...BIOMES[0].hazardColor];
+        activePalette.current = [...BIOMES[0].currentColor];
+
+        // Pre-populate slices covering viewport + lookahead buffer
+        while (state.nextSliceY < viewH + CONFIG.SLICE_HEIGHT * 5) {
+          appendWorldSlice(false);
+        }
+
+        // Seed welcoming opening plankton cluster right ahead on safe path
+        state.plankton.push({
+          x: viewW * 0.5 + (Math.random() - 0.5) * 40,
+          y: viewH * 0.64,
+          phase: Math.random() * 6.28,
+          reveal: 0.75,
+          collected: false
+        });
+        state.plankton.push({
+          x: viewW * 0.5 + (Math.random() - 0.5) * 60,
+          y: viewH * 0.82,
+          phase: Math.random() * 6.28,
+          reveal: 0.55,
+          collected: false
+        });
+      }
+
+      function appendWorldSlice(allowSpawns) {
+        const projectedDepth = state.depthMeters + Math.max(0, (state.nextSliceY - state.player.y) / CONFIG.PIXELS_PER_METER);
+        const geom = AbyssalCore.generateTunnelSlice(state.lastCenterX, viewW, projectedDepth, Math.random());
+        state.lastCenterX = geom.centerX;
+        state.sliceCounter++;
+
+        const slice = {
+          y: state.nextSliceY,
+          leftX: geom.leftX,
+          rightX: geom.rightX,
+          centerX: geom.centerX,
+          gapWidth: geom.gapWidth,
+          revealLeft: 0,
+          revealRight: 0,
+          revealMaxDur: 2.8,
+          kelpPhase: Math.random() * Math.PI * 2,
+          hasKelp: AbyssalCore.getBiomeIndex(projectedDepth) === 1 && (state.sliceCounter % 2 === 0)
+        };
+        state.slices.push(slice);
+        state.nextSliceY += CONFIG.SLICE_HEIGHT;
+
+        if (!allowSpawns) return;
+
+        // Safe grace period in the first ~110m: only friendly plankton & gentle coral
+        const diff = AbyssalCore.getDifficulty(projectedDepth);
+        const biomeIdx = AbyssalCore.getBiomeIndex(projectedDepth);
+
+        // 1. Plankton cluster along or slightly offset from safe path
+        if (state.sliceCounter % 5 === 0 && Math.random() < 0.78) {
+          const offset = (Math.random() - 0.5) * (geom.gapWidth * 0.55);
+          const px = AbyssalCore.clamp(geom.centerX + offset, geom.leftX + 34, geom.rightX - 34);
+          const count = Math.random() < 0.42 ? 2 : 1;
+          for (let c = 0; c < count; c++) {
+            state.plankton.push({
+              x: px + (c === 1 ? (Math.random() - 0.5) * 34 : 0),
+              y: slice.y + c * 26,
+              phase: Math.random() * Math.PI * 2,
+              reveal: 0,
+              collected: false
+            });
+          }
+        }
+
+        // 2. Underwater Current Bands
+        if (projectedDepth > 130 && state.sliceCounter % 11 === 0 && Math.random() < diff.currentChance) {
+          const dir = Math.random() < 0.5 ? -1 : 1;
+          state.currents.push({
+            y: slice.y,
+            height: 76 + Math.random() * 44,
+            forceX: dir * (130 + diff.narrowFactor * 115),
+            reveal: 0,
+            phase: Math.random() * 10
+          });
+        }
+
+        // 3. Sound-Reactive Hazards (never blocking entire safe corridor)
+        if (projectedDepth > 75 && state.sliceCounter % 4 === 0 && Math.random() < diff.hazardDensity * 0.72) {
+          const roll = Math.random();
+          // Weight archetypes by biome so every biome feels fresh
+          let type = 'jellyfish';
+          if (biomeIdx === 0) {
+            type = roll < 0.58 ? 'jellyfish' : (roll < 0.80 ? 'coral' : 'sleeper');
+          } else if (biomeIdx === 1) {
+            type = roll < 0.52 ? 'sleeper' : (roll < 0.80 ? 'jellyfish' : 'coral');
+          } else if (biomeIdx === 2) {
+            type = roll < 0.42 ? 'coral' : (roll < 0.76 ? 'sleeper' : 'jellyfish');
+          } else {
+            type = roll < 0.45 ? 'jellyfish' : (roll < 0.80 ? 'sleeper' : 'coral');
+          }
+
+          if (type === 'coral') {
+            const onLeft = Math.random() < 0.5;
+            state.hazards.push({
+              type: 'coral',
+              x: onLeft ? geom.leftX + 12 : geom.rightX - 12,
+              y: slice.y,
+              side: onLeft ? -1 : 1,
+              radius: 17,
+              reveal: 0,
+              revealDur: 2.8,
+              cooldown: 0,
+              telegraph: 0,
+              triggered: false,
+              phase: Math.random() * 6.28
+            });
+          } else if (type === 'jellyfish') {
+            const sideBias = (Math.random() < 0.5 ? -1 : 1) * (geom.gapWidth * (0.18 + Math.random() * 0.24));
+            const jx = AbyssalCore.clamp(geom.centerX + sideBias, geom.leftX + 36, geom.rightX - 36);
+            state.hazards.push({
+              type: 'jellyfish',
+              x: jx,
+              y: slice.y,
+              vx: 0,
+              vy: 0,
+              radius: 16,
+              reveal: 0,
+              revealDur: 2.8,
+              alert: 0,
+              telegraph: 0,
+              targetX: jx,
+              targetY: slice.y,
+              agitation: 1,
+              phase: Math.random() * 6.28
+            });
+          } else {
+            // Sleeping Fish
+            const sideBias = (Math.random() < 0.5 ? -1 : 1) * (geom.gapWidth * (0.2 + Math.random() * 0.22));
+            const sx = AbyssalCore.clamp(geom.centerX + sideBias, geom.leftX + 38, geom.rightX - 38);
+            state.hazards.push({
+              type: 'sleeper',
+              x: sx,
+              y: slice.y,
+              vx: 0,
+              vy: 0,
+              dashVx: 0,
+              dashVy: 0,
+              angle: Math.random() < 0.5 ? 0 : Math.PI,
+              radius: 15,
+              reveal: 0,
+              revealDur: 2.8,
+              awake: false,
+              dashing: false,
+              telegraph: 0,
+              dashTimer: 0,
+              phase: Math.random() * 6.28
+            });
+          }
+        }
+      }
+
+      // Sample interpolated tunnel wall boundaries at any screen Y
+      function sampleTunnelAtY(y) {
+        const slices = state.slices;
+        if (slices.length < 2) {
+          return { leftX: viewW * 0.2, rightX: viewW * 0.8, centerX: viewW * 0.5 };
+        }
+        const firstY = slices[0].y;
+        const idxFloat = (y - firstY) / CONFIG.SLICE_HEIGHT;
+        const idx = AbyssalCore.clamp(Math.floor(idxFloat), 0, slices.length - 2);
+        const t = AbyssalCore.clamp(idxFloat - idx, 0, 1);
+        // Smoothstep interpolation matches rendered organic walls
+        const st = t * t * (3 - 2 * t);
+        const a = slices[idx];
+        const b = slices[idx + 1];
+        return {
+          leftX: AbyssalCore.lerp(a.leftX, b.leftX, st),
+          rightX: AbyssalCore.lerp(a.rightX, b.rightX, st),
+          centerX: AbyssalCore.lerp(a.centerX, b.centerX, st)
+        };
+      }
+
+      /* =====================================================================
+         SECTION 7: SONAR PULSE & HAZARD INTERACTIONS
+         ===================================================================== */
+      function emitPlayerPulse(chargeRatio) {
+        if (state.mode !== 'playing' || state.pendingGameOver) return;
+        const minDim = Math.min(viewW, viewH);
+        const params = AbyssalCore.computePulseParams(state.energy, chargeRatio, minDim, stationData.upgrades);
+        if (!params) {
+          audio.playEmptyClick();
+          spawnFloatingText(state.player.x, state.player.y - 24, 'Low Echo', '#ff7b93');
+          return;
+        }
+
+        state.energy = Math.max(0, state.energy - params.cost);
+        state.timeSincePulse = 0;
+        state.stealthStreak = 1;
+
+        // Subtle tactile squash on pulse emission
+        state.player.squashX = params.isCharged ? 1.32 : 1.18;
+        state.player.squashY = params.isCharged ? 0.74 : 0.85;
+
+        const rgb = params.isCharged ? [168, 180, 255] : [72, 240, 255];
+        spawnPulseWave(
+          state.player.x,
+          state.player.y,
+          params.maxRadius,
+          params.speed,
+          params.revealDuration,
+          params.isCharged,
+          false,
+          rgb
+        );
+
+        // Emit soft radial spark burst
+        const burstCount = params.isCharged ? 16 : 8;
+        for (let i = 0; i < burstCount; i++) {
+          const ang = (i / burstCount) * Math.PI * 2 + Math.random() * 0.2;
+          const spd = (params.isCharged ? 115 : 70) + Math.random() * 45;
+          spawnParticle(
+            state.player.x + Math.cos(ang) * 8,
+            state.player.y + Math.sin(ang) * 8,
+            Math.cos(ang) * spd,
+            Math.sin(ang) * spd,
+            params.isCharged ? 2.6 : 1.9,
+            0.45 + Math.random() * 0.25,
+            rgb,
+            0.93
+          );
+        }
+
+        // Briefly illuminate upcoming safe gap direction below player
+        const aheadY = Math.min(viewH - 42, state.player.y + (params.isCharged ? 270 : 195));
+        const sample = sampleTunnelAtY(aheadY);
+        state.gapBeacon.x = sample.centerX;
+        state.gapBeacon.y = aheadY;
+        state.gapBeacon.reveal = params.isCharged ? 2.2 : 1.5;
+
+        audio.playSonarPing(params.charge);
+      }
+
+      function applyPulseToWorld(wave) {
+        const rMin = Math.max(0, wave.prevRadius - 22);
+        const rMax = wave.radius + 14;
+
+        // 1. Illuminate tunnel rock slices
+        for (let i = 0; i < state.slices.length; i++) {
+          const s = state.slices[i];
+          const dy = s.y - wave.y;
+          if (Math.abs(dy) > rMax + 20) continue;
+
+          const dl = Math.hypot(s.leftX - wave.x, dy);
+          if (dl >= rMin && dl <= rMax) {
+            s.revealLeft = 1;
+            s.revealMaxDur = Math.max(s.revealMaxDur, wave.revealDuration);
+          }
+          const dr = Math.hypot(s.rightX - wave.x, dy);
+          if (dr >= rMin && dr <= rMax) {
+            s.revealRight = 1;
+            s.revealMaxDur = Math.max(s.revealMaxDur, wave.revealDuration);
+          }
+        }
+
+        // 2. Illuminate plankton
+        for (let i = 0; i < state.plankton.length; i++) {
+          const p = state.plankton[i];
+          if (p.collected) continue;
+          const d = Math.hypot(p.x - wave.x, p.y - wave.y);
+          if (d >= rMin && d <= rMax) {
+            p.reveal = 1;
+          }
+        }
+
+        // 3. Illuminate currents
+        for (let i = 0; i < state.currents.length; i++) {
+          const c = state.currents[i];
+          const cy = c.y + c.height * 0.5;
+          if (Math.abs(cy - wave.y) <= rMax + c.height * 0.5) {
+            c.reveal = Math.max(c.reveal, 1);
+          }
+        }
+
+        // 4. Illuminate and wake/attract sound-reactive hazards
+        for (let i = 0; i < state.hazards.length; i++) {
+          const h = state.hazards[i];
+          const d = Math.hypot(h.x - wave.x, h.y - wave.y);
+          if (d >= rMin && d <= rMax) {
+            h.reveal = 1;
+            h.revealDur = Math.max(h.revealDur, wave.revealDuration);
+
+            // Prevent coral waves from triggering the same coral infinitely
+            if (wave.isCoral && h.type === 'coral') continue;
+
+            const reaction = AbyssalCore.reactHazardToPulse(h, wave.x, wave.y, wave.isCharged || wave.isCoral);
+            if (!reaction) continue;
+
+            if (h.type === 'jellyfish') {
+              h.alert = reaction.alert;
+              if (h.telegraph <= 0) h.telegraph = reaction.telegraph;
+              h.targetX = reaction.targetX;
+              h.targetY = reaction.targetY;
+              h.agitation = reaction.agitation;
+            } else if (h.type === 'sleeper' && !h.awake) {
+              h.awake = true;
+              h.telegraph = reaction.telegraph;
+              h.dashVx = reaction.dashVx;
+              h.dashVy = reaction.dashVy;
+              h.angle = Math.atan2(h.dashVy, h.dashVx);
+            } else if (h.type === 'coral' && reaction.triggered) {
+              h.triggered = true;
+              h.telegraph = reaction.telegraph;
+              h.cooldown = reaction.cooldown;
+            }
+          }
+        }
+      }
+
+      function hurtPlayer(knockX, knockY) {
+        const res = AbyssalCore.applyDamage({
+          invulnTimer: state.invulnTimer,
+          lives: state.lives
+        });
+        if (!res.tookDamage) return;
+
+        const mods = AbyssalCore.getUpgradeModifiers(stationData.upgrades);
+        state.lives = res.lives;
+        state.invulnTimer = mods.invulnDuration;
+        state.hitstopTimer = CONFIG.HITSTOP_DURATION;
+        state.trauma = 1.0;
+        state.player.hitFlash = 0.22;
+        state.stealthStreak = 1;
+
+        // Knockback toward safe center
+        state.player.vx = knockX * 260;
+        state.player.vy = knockY * 180;
+        state.player.squashX = 1.38;
+        state.player.squashY = 0.68;
+
+        // Damage burst particles
+        for (let i = 0; i < 24; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 70 + Math.random() * 190;
+          const rgb = i % 3 === 0 ? [255, 97, 125] : [72, 240, 255];
+          spawnParticle(
+            state.player.x,
+            state.player.y,
+            Math.cos(ang) * spd,
+            Math.sin(ang) * spd,
+            2.2 + Math.random() * 2.4,
+            0.55 + Math.random() * 0.35,
+            rgb,
+            0.93
+          );
+        }
+
+        // Flash lost life dot
+        updateLivesHUD(res.lives);
+        audio.playDamage(res.gameOver);
+
+        if (res.gameOver) {
+          state.pendingGameOver = true;
+          state.defeatTimer = CONFIG.DEFEAT_BEAT_DURATION;
+          audio.updateChargeHum(false, 0);
+        }
+      }
+
+      /* =====================================================================
+         SECTION 8: SIMULATION UPDATE LOOP
+         ===================================================================== */
+      function update(rawDt) {
+        const dt = AbyssalCore.clampDt(rawDt);
+        state.time += dt;
+
+        // Always animate marine snow softly in title & playing
+        if (state.mode !== 'paused') {
+          const snowScroll = state.mode === 'playing'
+            ? AbyssalCore.getDifficulty(state.depthMeters).scrollSpeed * 0.28
+            : 24;
+          for (let i = 0; i < snowParticles.length; i++) {
+            const s = snowParticles[i];
+            s.y -= (s.speed + snowScroll) * dt;
+            s.x += Math.sin(state.time * 0.9 + s.phase) * s.drift * dt;
+            if (s.y < -8) {
+              s.y = viewH + 8;
+              s.x = Math.random() * viewW;
+            }
+            if (s.x < -8) s.x = viewW + 8;
+            if (s.x > viewW + 8) s.x = -8;
+          }
+        }
+
+        // Title screen ambient showcase (creature gently swimming above the title lockup)
+        if (state.mode === 'title') {
+          const targetX = viewW * 0.5 + Math.sin(state.time * 0.85) * Math.min(95, viewW * 0.14);
+          const targetY = viewH * 0.20 + Math.cos(state.time * 1.2) * 14;
+          state.player.x = AbyssalCore.lerp(state.player.x, targetX, 1 - Math.exp(-3 * dt));
+          state.player.y = AbyssalCore.lerp(state.player.y, targetY, 1 - Math.exp(-3 * dt));
+          state.player.angle = Math.PI * 0.5 - Math.cos(state.time * 0.85) * 0.38;
+          state.titlePulseTimer -= dt;
+          if (state.titlePulseTimer <= 0) {
+            state.titlePulseTimer = 3.1;
+            spawnPulseWave(state.player.x, state.player.y, Math.min(viewW, viewH) * 0.44, 210, 2.4, false, false, [72, 240, 255]);
+          }
+          updatePulsesOnly(dt);
+          updateParticles(dt, 28);
+          return;
+        }
+
+        if (state.mode !== 'playing') {
+          return;
+        }
+
+        // Real-time decay for shake & hit flash even during hitstop
+        state.trauma = Math.max(0, state.trauma - dt * 2.1);
+        state.player.hitFlash = Math.max(0, state.player.hitFlash - dt);
+
+        if (state.hitstopTimer > 0) {
+          state.hitstopTimer = Math.max(0, state.hitstopTimer - dt);
+          updateParticles(dt, 0);
+          return;
+        }
+
+        // Brief dramatic beat after 3rd hit before Game Over modal
+        if (state.pendingGameOver) {
+          state.defeatTimer -= dt;
+          updateParticles(dt, 40);
+          updatePulsesOnly(dt);
+          if (state.defeatTimer <= 0) {
+            finishRun();
+          }
+          return;
+        }
+
+        state.runTime += dt;
+        state.timeSincePulse += dt;
+        if (state.invulnTimer > 0) state.invulnTimer = Math.max(0, state.invulnTimer - dt);
+
+        // 3-second in-game tutorial fade
+        if (state.tutorialTimer > 0) {
+          state.tutorialTimer -= dt;
+          if (state.tutorialTimer <= 0) {
+            dom.tutorial.classList.remove('visible');
+          }
+        }
+
+        // Biome toast fade
+        if (state.biomeToastTimer > 0) {
+          state.biomeToastTimer -= dt;
+          if (state.biomeToastTimer <= 0) {
+            dom.biomeToast.classList.remove('visible');
+          }
+        }
+
+        // Energy regeneration & ghost bar smoothing
+        state.energy = AbyssalCore.regenerateEnergy(state.energy, dt, stationData.upgrades);
+        if (state.energyGhost > state.energy) {
+          state.energyGhost = Math.max(state.energy, state.energyGhost - 28 * dt);
+        } else {
+          state.energyGhost = state.energy;
+        }
+
+        // Handle charge timer (pointer hold or spacebar hold)
+        let holdingForCharge = false;
+        let holdElapsed = 0;
+        if (input.spaceHeld) {
+          input.spaceDuration += dt;
+          holdingForCharge = true;
+          holdElapsed = input.spaceDuration;
+        } else if (input.pressActive) {
+          input.pressDuration += dt;
+          // On touch, allow charging if user held before dragging far, OR already entered charge state
+          if (!input.pointerIsTouch || !input.pressMoved || input.charging) {
+            holdingForCharge = true;
+            holdElapsed = input.pressDuration;
+          }
+        }
+
+        if (holdingForCharge && holdElapsed >= CONFIG.CHARGE_THRESHOLD_SEC && state.energy >= CONFIG.MIN_PULSE_ENERGY) {
+          input.charging = true;
+          input.chargeRatio = AbyssalCore.clamp(
+            (holdElapsed - CONFIG.CHARGE_THRESHOLD_SEC) / (CONFIG.CHARGE_FULL_SEC - CONFIG.CHARGE_THRESHOLD_SEC),
+            0,
+            1
+          );
+          audio.updateChargeHum(true, input.chargeRatio);
+        } else if (!holdingForCharge) {
+          input.charging = false;
+          input.chargeRatio = 0;
+          audio.updateChargeHum(false, 0);
+        }
+
+        // Scroll speed & depth progression
+        const diff = AbyssalCore.getDifficulty(state.depthMeters);
+        const scrollDy = diff.scrollSpeed * dt;
+        state.depthMeters += scrollDy / CONFIG.PIXELS_PER_METER;
+
+        // Check biome transition every 500m
+        const currentBiomeIdx = AbyssalCore.getBiomeIndex(state.depthMeters);
+        if (currentBiomeIdx !== state.biomeIdx) {
+          state.biomeIdx = currentBiomeIdx;
+          const b = BIOMES[currentBiomeIdx];
+          audio.setAmbientActive(true, currentBiomeIdx);
+          const milestone = Math.floor(state.depthMeters / CONFIG.BIOME_INTERVAL_METERS) * CONFIG.BIOME_INTERVAL_METERS;
+          dom.biomeToastDepth.textContent = `${milestone} METERS`;
+          dom.biomeToastName.textContent = b.name;
+          dom.biomeToast.classList.add('visible');
+          state.biomeToastTimer = 2.8;
+        }
+
+        // Smoothly interpolate visual biome palette
+        const targetBiome = BIOMES[state.biomeIdx];
+        const palRate = 1 - Math.exp(-1.5 * dt);
+        for (let c = 0; c < 3; c++) {
+          activePalette.bgTop[c] = AbyssalCore.lerp(activePalette.bgTop[c], targetBiome.bgTop[c], palRate);
+          activePalette.bgBottom[c] = AbyssalCore.lerp(activePalette.bgBottom[c], targetBiome.bgBottom[c], palRate);
+          activePalette.wall[c] = AbyssalCore.lerp(activePalette.wall[c], targetBiome.wallColor[c], palRate);
+          activePalette.accent[c] = AbyssalCore.lerp(activePalette.accent[c], targetBiome.accentColor[c], palRate);
+          activePalette.hazard[c] = AbyssalCore.lerp(activePalette.hazard[c], targetBiome.hazardColor[c], palRate);
+          activePalette.current[c] = AbyssalCore.lerp(activePalette.current[c], targetBiome.currentColor[c], palRate);
+        }
+
+        // Player Movement (fluid underwater inertia: keyboard + pointer)
+        let ax = 0;
+        let ay = 0;
+        const kx = (input.keys.has('ArrowRight') || input.keys.has('KeyD') ? 1 : 0) -
+                   (input.keys.has('ArrowLeft') || input.keys.has('KeyA') ? 1 : 0);
+        const ky = (input.keys.has('ArrowDown') || input.keys.has('KeyS') ? 1 : 0) -
+                   (input.keys.has('ArrowUp') || input.keys.has('KeyW') ? 1 : 0);
+
+        if (kx !== 0 || ky !== 0) {
+          const mag = Math.hypot(kx, ky);
+          ax += (kx / mag) * 1450;
+          ay += (ky / mag) * 1250;
+        } else if (input.pointerActive) {
+          const targetX = input.pointerX;
+          const targetY = input.pointerIsTouch ? Math.max(48, input.pointerY - 34) : input.pointerY;
+          const dx = targetX - state.player.x;
+          const dy = targetY - state.player.y;
+          // Smooth spring-damper toward pointer
+          ax += AbyssalCore.clamp(dx * 16.5, -1500, 1500);
+          ay += AbyssalCore.clamp(dy * 15.0, -1350, 1350);
+        }
+
+        // Apply underwater current push
+        for (let i = 0; i < state.currents.length; i++) {
+          const cur = state.currents[i];
+          if (state.player.y >= cur.y && state.player.y <= cur.y + cur.height) {
+            ax += cur.forceX * 3.1;
+          }
+        }
+
+        state.player.vx += ax * dt;
+        state.player.vy += ay * dt;
+
+        // Fluid water drag
+        const drag = Math.exp(-5.4 * dt);
+        state.player.vx *= drag;
+        state.player.vy *= drag;
+
+        state.player.x += state.player.vx * dt;
+        state.player.y += state.player.vy * dt;
+
+        // Keep player within safe vertical band & horizontal canvas bounds
+        state.player.x = AbyssalCore.clamp(state.player.x, 18, viewW - 18);
+        state.player.y = AbyssalCore.clamp(state.player.y, viewH * 0.14, viewH * 0.80);
+
+        // Smooth orientation and squash-stretch recovery
+        const speedMag = Math.hypot(state.player.vx, state.player.vy + 110);
+        if (speedMag > 10) {
+          const desiredAng = Math.atan2(state.player.vy + 110, state.player.vx);
+          let deltaAng = desiredAng - state.player.angle;
+          while (deltaAng > Math.PI) deltaAng -= Math.PI * 2;
+          while (deltaAng < -Math.PI) deltaAng += Math.PI * 2;
+          state.player.angle += deltaAng * (1 - Math.exp(-10 * dt));
+        }
+        state.player.squashX = AbyssalCore.lerp(state.player.squashX, 1, 1 - Math.exp(-10 * dt));
+        state.player.squashY = AbyssalCore.lerp(state.player.squashY, 1, 1 - Math.exp(-10 * dt));
+
+        // Creature luminous trail particles
+        state.player.trailTimer -= dt;
+        if (state.player.trailTimer <= 0) {
+          state.player.trailTimer = 0.036;
+          spawnParticle(
+            state.player.x + (Math.random() - 0.5) * 6,
+            state.player.y - 6,
+            (Math.random() - 0.5) * 18 - state.player.vx * 0.08,
+            -55 - Math.random() * 25,
+            1.6 + Math.random() * 1.4,
+            0.55 + Math.random() * 0.25,
+            activePalette.accent,
+            0.96
+          );
+        }
+
+        // Scroll tunnel slices upward (world scrolls past descending player)
+        for (let i = 0; i < state.slices.length; i++) {
+          const s = state.slices[i];
+          s.y -= scrollDy;
+          if (s.revealLeft > 0) s.revealLeft = Math.max(0, s.revealLeft - dt / s.revealMaxDur);
+          if (s.revealRight > 0) s.revealRight = Math.max(0, s.revealRight - dt / s.revealMaxDur);
+        }
+        state.nextSliceY -= scrollDy;
+
+        // Cull off-screen top slices and generate new bottom slices
+        while (state.slices.length > 0 && state.slices[0].y < -CONFIG.SLICE_HEIGHT * 3) {
+          state.slices.shift();
+        }
+        while (state.nextSliceY < viewH + CONFIG.SLICE_HEIGHT * 5) {
+          appendWorldSlice(true);
+        }
+
+        // Update safe gap beacon
+        if (state.gapBeacon.reveal > 0) {
+          state.gapBeacon.y -= scrollDy * 0.45;
+          const samp = sampleTunnelAtY(AbyssalCore.clamp(state.gapBeacon.y, viewH * 0.45, viewH - 36));
+          state.gapBeacon.x = AbyssalCore.lerp(state.gapBeacon.x, samp.centerX, 1 - Math.exp(-6 * dt));
+          state.gapBeacon.reveal = Math.max(0, state.gapBeacon.reveal - dt);
+        }
+
+        // Wall Collision Check
+        const tunnelAtPlayer = sampleTunnelAtY(state.player.y);
+        const pad = CONFIG.PLAYER_RADIUS;
+        if (state.player.x - pad < tunnelAtPlayer.leftX) {
+          state.player.x = tunnelAtPlayer.leftX + pad + 4;
+          // Illuminate the wall where we bumped so the player sees what hit them
+          for (let i = 0; i < state.slices.length; i++) {
+            if (Math.abs(state.slices[i].y - state.player.y) < 110) {
+              state.slices[i].revealLeft = Math.max(state.slices[i].revealLeft, 0.85);
+            }
+          }
+          hurtPlayer(1, 0);
+        } else if (state.player.x + pad > tunnelAtPlayer.rightX) {
+          state.player.x = tunnelAtPlayer.rightX - pad - 4;
+          for (let i = 0; i < state.slices.length; i++) {
+            if (Math.abs(state.slices[i].y - state.player.y) < 110) {
+              state.slices[i].revealRight = Math.max(state.slices[i].revealRight, 0.85);
+            }
+          }
+          hurtPlayer(-1, 0);
+        }
+
+        // Update Currents
+        for (let i = state.currents.length - 1; i >= 0; i--) {
+          const c = state.currents[i];
+          c.y -= scrollDy;
+          c.phase += dt * (c.forceX > 0 ? 3.2 : -3.2);
+          if (c.reveal > 0) c.reveal = Math.max(0, c.reveal - dt * 0.36);
+          if (c.y + c.height < -60) {
+            state.currents.splice(i, 1);
+          }
+        }
+
+        // Update Plankton & Pickup
+        for (let i = state.plankton.length - 1; i >= 0; i--) {
+          const p = state.plankton[i];
+          p.y -= scrollDy;
+          p.phase += dt * 3.1;
+          if (p.reveal > 0) p.reveal = Math.max(0, p.reveal - dt * 0.34);
+
+          const dist = Math.hypot(p.x - state.player.x, p.y - state.player.y);
+          if (!p.collected && dist < CONFIG.PLAYER_RADIUS + 18) {
+            p.collected = true;
+            state.planktonCount++;
+            const reward = AbyssalCore.computePlanktonReward(
+              state.energy,
+              state.timeSincePulse,
+              state.stealthStreak,
+              stationData.upgrades
+            );
+            state.energy = reward.nextEnergy;
+            state.stealthStreak = reward.nextStreak;
+            state.bonusPoints += reward.points;
+            stationData.bank += reward.points;
+            saveStationData(stationData.bank, stationData.upgrades);
+
+            const label = reward.isStealth
+              ? `+${reward.points} STEALTH ×${reward.nextStreak}`
+              : `+${reward.points}`;
+            spawnFloatingText(p.x, p.y - 10, label, reward.isStealth ? '#ffd970' : '#5effc2');
+
+            for (let k = 0; k < 10; k++) {
+              const ang = Math.random() * Math.PI * 2;
+              const spd = 40 + Math.random() * 90;
+              spawnParticle(p.x, p.y, Math.cos(ang) * spd, Math.sin(ang) * spd, 2.0, 0.48, [255, 217, 112], 0.92);
+            }
+            audio.playPlankton(reward.nextStreak);
+          }
+
+          if (p.collected || p.y < -40) {
+            state.plankton.splice(i, 1);
+          }
+        }
+
+        // Update Sound-Reactive Hazards
+        for (let i = state.hazards.length - 1; i >= 0; i--) {
+          const h = state.hazards[i];
+          h.y -= scrollDy;
+          h.phase += dt * 2.6;
+          if (h.reveal > 0) h.reveal = Math.max(0, h.reveal - dt / (h.revealDur || 2.8));
+
+          if (h.type === 'jellyfish') {
+            h.targetY -= scrollDy; // Keep sound origin anchored to world water
+            if (h.telegraph > 0) {
+              h.telegraph -= dt;
+            } else if (h.alert > 0) {
+              h.alert = Math.max(0, h.alert - dt * 0.24);
+              const dx = h.targetX - h.x;
+              const dy = h.targetY - h.y;
+              const d = Math.hypot(dx, dy);
+              if (d > 10) {
+                // Rhythmic bell contraction propulsion toward sonar origin
+                const pulseThrust = 0.65 + 0.55 * Math.max(0, Math.sin(h.phase * 2.2));
+                const spd = (88 + diff.narrowFactor * 42) * h.agitation * pulseThrust;
+                h.vx = AbyssalCore.lerp(h.vx, (dx / d) * spd, 1 - Math.exp(-3.5 * dt));
+                h.vy = AbyssalCore.lerp(h.vy, (dy / d) * spd, 1 - Math.exp(-3.5 * dt));
+              }
+            } else {
+              // Gentle passive drift
+              h.vx = AbyssalCore.lerp(h.vx, Math.sin(h.phase * 0.7) * 18, 1 - Math.exp(-2 * dt));
+              h.vy = AbyssalCore.lerp(h.vy, Math.cos(h.phase * 0.5) * 12, 1 - Math.exp(-2 * dt));
+            }
+            h.x += h.vx * dt;
+            h.y += h.vy * dt;
+          } else if (h.type === 'sleeper') {
+            if (h.awake) {
+              if (h.telegraph > 0) {
+                h.telegraph -= dt;
+                h.reveal = Math.max(h.reveal, 0.9);
+                if (h.telegraph <= 0) {
+                  h.dashing = true;
+                  h.dashTimer = 1.45;
+                  h.vx = h.dashVx;
+                  h.vy = h.dashVy;
+                }
+              } else if (h.dashing) {
+                h.dashTimer -= dt;
+                h.x += h.vx * dt;
+                h.y += h.vy * dt;
+                h.reveal = Math.max(h.reveal, 0.75);
+                if (h.dashTimer <= 0) {
+                  h.vx *= Math.exp(-4 * dt);
+                  h.vy *= Math.exp(-4 * dt);
+                }
+              }
+            }
+          } else if (h.type === 'coral') {
+            if (h.cooldown > 0) h.cooldown = Math.max(0, h.cooldown - dt);
+            if (h.triggered) {
+              h.telegraph -= dt;
+              h.reveal = 1;
+              if (h.telegraph <= 0) {
+                h.triggered = false;
+                // Emit secondary crimson-gold screech wave revealing wide area & alerting hazards
+                spawnPulseWave(
+                  h.x,
+                  h.y,
+                  Math.min(viewW, viewH) * 0.62,
+                  390,
+                  4.2,
+                  true,
+                  true,
+                  [255, 146, 108]
+                );
+                audio.playCoralScreech();
+                for (let k = 0; k < 12; k++) {
+                  const ang = Math.random() * Math.PI * 2;
+                  spawnParticle(h.x, h.y, Math.cos(ang) * 95, Math.sin(ang) * 95, 2.2, 0.5, [255, 146, 108], 0.93);
+                }
+              }
+            }
+          }
+
+          // Collision with Player
+          const distToPlayer = Math.hypot(h.x - state.player.x, h.y - state.player.y);
+          const hitDist = CONFIG.PLAYER_RADIUS + h.radius - 3;
+          if (distToPlayer < hitDist) {
+            h.reveal = 1;
+            const nx = (state.player.x - h.x) / (distToPlayer || 1);
+            const ny = (state.player.y - h.y) / (distToPlayer || 1);
+            hurtPlayer(nx, ny);
+          }
+
+          if (h.y < -80 || h.y > viewH + 220) {
+            state.hazards.splice(i, 1);
+          }
+        }
+
+        // Update Active Sonar Pulses
+        for (let i = 0; i < MAX_PULSES; i++) {
+          const w = pulsePool[i];
+          if (!w.active) continue;
+          w.prevRadius = w.radius;
+          w.y -= scrollDy * 0.55;
+          w.radius += w.speed * dt;
+          applyPulseToWorld(w);
+          if (w.radius >= w.maxRadius) {
+            w.active = false;
+          }
+        }
+
+        updateParticles(dt, scrollDy * 0.35);
+        updateHUD();
+      }
+
+      function updatePulsesOnly(dt) {
+        for (let i = 0; i < MAX_PULSES; i++) {
+          const w = pulsePool[i];
+          if (!w.active) continue;
+          w.prevRadius = w.radius;
+          w.radius += w.speed * dt;
+          if (w.radius >= w.maxRadius) w.active = false;
+        }
+      }
+
+      function updateParticles(dt, scrollShift) {
+        for (let i = 0; i < MAX_PARTICLES; i++) {
+          const p = particlePool[i];
+          if (!p.active) continue;
+          p.life -= dt;
+          if (p.life <= 0) {
+            p.active = false;
+            continue;
+          }
+          const d = Math.pow(p.drag, dt * 60);
+          p.vx *= d;
+          p.vy *= d;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt - scrollShift;
+          p.alpha = p.life / p.maxLife;
+        }
+        for (let i = 0; i < MAX_TEXTS; i++) {
+          const t = textPool[i];
+          if (!t.active) continue;
+          t.life -= dt;
+          if (t.life <= 0) {
+            t.active = false;
+            continue;
+          }
+          t.y += t.vy * dt;
+        }
+      }
+
+      /* =====================================================================
+         SECTION 9: BIOLUMINESCENT CANVAS RENDERER
+         ===================================================================== */
+      function rgbStr(arr, alpha) {
+        return `rgba(${Math.round(arr[0])},${Math.round(arr[1])},${Math.round(arr[2])},${alpha.toFixed(3)})`;
+      }
+
+      function render() {
+        ctx.save();
+        ctx.scale(dpr, dpr);
+
+        // Decaying trauma^2 camera shake
+        if (state.trauma > 0.001) {
+          const shake = state.trauma * state.trauma * 12;
+          ctx.translate((Math.random() - 0.5) * 2 * shake, (Math.random() - 0.5) * 2 * shake);
+        }
+
+        // 1. Deep Abyssal Gradient Backdrop
+        const bgGrad = ctx.createLinearGradient(0, 0, 0, viewH);
+        bgGrad.addColorStop(0, rgbStr(activePalette.bgTop, 1));
+        bgGrad.addColorStop(1, rgbStr(activePalette.bgBottom, 1));
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(-20, -20, viewW + 40, viewH + 40);
+
+        // 2. Floating Marine Snow
+        ctx.fillStyle = 'rgba(180, 232, 255, 0.28)';
+        for (let i = 0; i < snowParticles.length; i++) {
+          const s = snowParticles[i];
+          ctx.globalAlpha = s.alpha;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        if (state.mode !== 'title') {
+          renderCurrents();
+          renderTunnelWalls();
+          renderSafeGapBeacon();
+          renderPlankton();
+          renderHazards();
+        }
+
+        // Sonar Waves (with organic harmonic distortion + faint halo)
+        renderSonarPulses();
+
+        // Pooled Particles
+        renderParticles();
+
+        // Player Bioluminescent Creature
+        if (!state.pendingGameOver || state.defeatTimer > 0.25) {
+          renderPlayer();
+        }
+
+        // Floating Stealth / Pickup Texts
+        renderFloatingTexts();
+
+        // Subtle peripheral vignette when at 1 life
+        if (state.mode === 'playing' && state.lives === 1) {
+          const pulse = 0.14 + 0.07 * Math.sin(state.time * 4.5);
+          const vig = ctx.createRadialGradient(
+            viewW * 0.5, viewH * 0.5, Math.min(viewW, viewH) * 0.34,
+            viewW * 0.5, viewH * 0.5, Math.max(viewW, viewH) * 0.72
+          );
+          vig.addColorStop(0, 'rgba(255, 60, 96, 0)');
+          vig.addColorStop(1, `rgba(255, 48, 88, ${pulse.toFixed(3)})`);
+          ctx.fillStyle = vig;
+          ctx.fillRect(0, 0, viewW, viewH);
+        }
+
+        ctx.restore();
+      }
+
+      function renderTunnelWalls() {
+        const slices = state.slices;
+        if (slices.length < 3) return;
+
+        // Smooth organic rock silhouettes seamlessly hidden in abyssal darkness
+        // (Only revealed bioluminescent rims & subtle inner depth emerge when sonar strikes)
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        for (let i = 1; i < slices.length - 1; i++) {
+          const prev = slices[i - 1];
+          const curr = slices[i];
+          const next = slices[i + 1];
+
+          // Subtle core proximity reveal (only within ~88px of creature)
+          const proxL = Math.max(0, 1 - Math.hypot(curr.leftX - state.player.x, curr.y - state.player.y) / 92) * 0.36;
+          const proxR = Math.max(0, 1 - Math.hypot(curr.rightX - state.player.x, curr.y - state.player.y) / 92) * 0.36;
+
+          const visL = Math.max(curr.revealLeft, proxL);
+          const visR = Math.max(curr.revealRight, proxR);
+
+          if (visL > 0.02) {
+            const p0x = (prev.leftX + curr.leftX) * 0.5;
+            const p0y = (prev.y + curr.y) * 0.5;
+            const p1x = (curr.leftX + next.leftX) * 0.5;
+            const p1y = (curr.y + next.y) * 0.5;
+
+            // Subtle revealed rock body wash behind rim
+            ctx.fillStyle = rgbStr(activePalette.wall, visL * 0.075);
+            ctx.beginPath();
+            ctx.moveTo(p0x - 34, p0y);
+            ctx.lineTo(p0x, p0y);
+            ctx.quadraticCurveTo(curr.leftX, curr.y, p1x, p1y);
+            ctx.lineTo(p1x - 34, p1y);
+            ctx.closePath();
+            ctx.fill();
+
+            // Soft organic outer halo
+            ctx.beginPath();
+            ctx.moveTo(p0x, p0y);
+            ctx.quadraticCurveTo(curr.leftX, curr.y, p1x, p1y);
+            ctx.strokeStyle = rgbStr(activePalette.wall, visL * 0.22);
+            ctx.lineWidth = 12;
+            ctx.stroke();
+
+            // Crisp bioluminescent rounded rim
+            ctx.strokeStyle = rgbStr(activePalette.wall, visL * 0.92);
+            ctx.lineWidth = 2.6;
+            ctx.stroke();
+
+            // Swaying kelp fronds in Green Kelp Forest biome
+            if (curr.hasKelp && visL > 0.12) {
+              const sway = Math.sin(state.time * 2.2 + curr.kelpPhase) * 9;
+              ctx.strokeStyle = rgbStr(activePalette.accent, visL * 0.55);
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(curr.leftX, curr.y);
+              ctx.quadraticCurveTo(curr.leftX + 18, curr.y - 10 + sway, curr.leftX + 26, curr.y - 24 + sway);
+              ctx.stroke();
+            }
+          }
+
+          if (visR > 0.02) {
+            const p0x = (prev.rightX + curr.rightX) * 0.5;
+            const p0y = (prev.y + curr.y) * 0.5;
+            const p1x = (curr.rightX + next.rightX) * 0.5;
+            const p1y = (curr.y + next.y) * 0.5;
+
+            ctx.fillStyle = rgbStr(activePalette.wall, visR * 0.075);
+            ctx.beginPath();
+            ctx.moveTo(p0x + 34, p0y);
+            ctx.lineTo(p0x, p0y);
+            ctx.quadraticCurveTo(curr.rightX, curr.y, p1x, p1y);
+            ctx.lineTo(p1x + 34, p1y);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.moveTo(p0x, p0y);
+            ctx.quadraticCurveTo(curr.rightX, curr.y, p1x, p1y);
+            ctx.strokeStyle = rgbStr(activePalette.wall, visR * 0.22);
+            ctx.lineWidth = 12;
+            ctx.stroke();
+
+            ctx.strokeStyle = rgbStr(activePalette.wall, visR * 0.92);
+            ctx.lineWidth = 2.6;
+            ctx.stroke();
+
+            if (curr.hasKelp && visR > 0.12) {
+              const sway = Math.sin(state.time * 2.2 + curr.kelpPhase) * 9;
+              ctx.strokeStyle = rgbStr(activePalette.accent, visR * 0.55);
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(curr.rightX, curr.y);
+              ctx.quadraticCurveTo(curr.rightX - 18, curr.y - 10 + sway, curr.rightX - 26, curr.y - 24 + sway);
+              ctx.stroke();
+            }
+          }
+        }
+      }
+
+      function renderCurrents() {
+        for (let i = 0; i < state.currents.length; i++) {
+          const c = state.currents[i];
+          const prox = Math.max(0, 1 - Math.abs((c.y + c.height * 0.5) - state.player.y) / 110) * 0.25;
+          const vis = Math.max(c.reveal, prox);
+          if (vis <= 0.02) continue;
+
+          // Subtle translucent band
+          ctx.fillStyle = rgbStr(activePalette.current, vis * 0.07);
+          ctx.fillRect(0, c.y, viewW, c.height);
+
+          // Flowing streamlines showing direction
+          ctx.strokeStyle = rgbStr(activePalette.current, vis * 0.48);
+          ctx.lineWidth = 1.6;
+          ctx.lineCap = 'round';
+          const dir = c.forceX > 0 ? 1 : -1;
+          for (let row = 0; row < 4; row++) {
+            const ry = c.y + 14 + row * ((c.height - 28) / 3);
+            const offset = ((c.phase * 48 + row * 70) % 160 + 160) % 160;
+            for (let x = -160 + offset; x < viewW + 80; x += 160) {
+              ctx.beginPath();
+              ctx.moveTo(x, ry);
+              ctx.quadraticCurveTo(x + dir * 24, ry + Math.sin(state.time * 3 + row) * 4, x + dir * 48, ry);
+              ctx.stroke();
+              // Small directional arrowhead
+              ctx.beginPath();
+              ctx.moveTo(x + dir * 48, ry);
+              ctx.lineTo(x + dir * 42, ry - 3.5);
+              ctx.moveTo(x + dir * 48, ry);
+              ctx.lineTo(x + dir * 42, ry + 3.5);
+              ctx.stroke();
+            }
+          }
+        }
+      }
+
+      function renderSafeGapBeacon() {
+        const b = state.gapBeacon;
+        if (b.reveal <= 0.02) return;
+        const alpha = Math.min(1, b.reveal / 0.8) * 0.58;
+        const grad = ctx.createRadialGradient(b.x, b.y, 2, b.x, b.y, 44);
+        grad.addColorStop(0, rgbStr(activePalette.accent, alpha * 0.55));
+        grad.addColorStop(1, rgbStr(activePalette.accent, 0));
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 44, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Delicate downward chevron indicating next safe corridor
+        const bob = Math.sin(state.time * 5) * 3;
+        ctx.strokeStyle = rgbStr(activePalette.accent, alpha * 0.92);
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(b.x - 10, b.y - 4 + bob);
+        ctx.lineTo(b.x, b.y + 6 + bob);
+        ctx.lineTo(b.x + 10, b.y - 4 + bob);
+        ctx.stroke();
+      }
+
+      function renderPlankton() {
+        for (let i = 0; i < state.plankton.length; i++) {
+          const p = state.plankton[i];
+          if (p.collected) continue;
+          const dist = Math.hypot(p.x - state.player.x, p.y - state.player.y);
+          // Plankton has a tiny natural stealth glimmer so careful players can spot and eat it silently
+          const naturalGlint = 0.12 + 0.07 * Math.sin(p.phase * 1.4);
+          const prox = Math.max(0, 1 - dist / 95) * 0.55;
+          const vis = Math.max(p.reveal, prox, naturalGlint);
+
+          const gx = p.x + Math.cos(p.phase) * 3.5;
+          const gy = p.y + Math.sin(p.phase * 1.3) * 3.5;
+
+          // Soft golden halo
+          const haloR = 16 + vis * 10;
+          const grad = ctx.createRadialGradient(gx, gy, 1, gx, gy, haloR);
+          grad.addColorStop(0, `rgba(255, 232, 145, ${(vis * 0.85).toFixed(3)})`);
+          grad.addColorStop(0.45, `rgba(255, 206, 86, ${(vis * 0.34).toFixed(3)})`);
+          grad.addColorStop(1, 'rgba(255, 206, 86, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(gx, gy, haloR, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Cluster of 3 tiny luminous motes
+          ctx.fillStyle = `rgba(255, 246, 204, ${Math.min(1, vis * 1.1).toFixed(3)})`;
+          for (let m = 0; m < 3; m++) {
+            const a = p.phase + m * 2.1;
+            ctx.beginPath();
+            ctx.arc(gx + Math.cos(a) * 4.2, gy + Math.sin(a) * 4.2, m === 0 ? 2.8 : 1.7, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      function renderHazards() {
+        for (let i = 0; i < state.hazards.length; i++) {
+          const h = state.hazards[i];
+          const dist = Math.hypot(h.x - state.player.x, h.y - state.player.y);
+          const prox = Math.max(0, 1 - dist / 86) * 0.42;
+          const vis = Math.max(h.reveal, prox);
+          if (vis <= 0.02) continue;
+
+          ctx.save();
+          ctx.translate(h.x, h.y);
+
+          if (h.type === 'jellyfish') {
+            const col = h.alert > 0.1 ? [255, 98, 188] : activePalette.hazard;
+            const pulse = Math.sin(h.phase * 2.2) * 2.2;
+
+            // Telegraph ring when alerted by sonar
+            if (h.telegraph > 0) {
+              const tRing = 1 - h.telegraph / 0.32;
+              ctx.strokeStyle = `rgba(255, 110, 196, ${((1 - tRing) * 0.85).toFixed(3)})`;
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.arc(0, 0, 18 + tRing * 22, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+
+            // Soft luminous glow
+            const glow = ctx.createRadialGradient(0, -2, 2, 0, 0, 32);
+            glow.addColorStop(0, rgbStr(col, vis * 0.45));
+            glow.addColorStop(1, rgbStr(col, 0));
+            ctx.fillStyle = glow;
+            ctx.beginPath();
+            ctx.arc(0, 0, 32, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Undulating tentacles
+            ctx.strokeStyle = rgbStr(col, vis * 0.72);
+            ctx.lineWidth = 1.6;
+            ctx.lineCap = 'round';
+            for (let t = -1.5; t <= 1.5; t += 1) {
+              const tx = t * 5.2;
+              const sway = Math.sin(h.phase * 2.6 + t) * 5;
+              ctx.beginPath();
+              ctx.moveTo(tx, 3);
+              ctx.quadraticCurveTo(tx + sway, 14, tx - sway * 0.6, 24);
+              ctx.stroke();
+            }
+
+            // Organic rounded bell
+            ctx.fillStyle = rgbStr(col, vis * 0.28);
+            ctx.strokeStyle = rgbStr(col, vis * 0.95);
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.arc(0, 2, 13 + pulse * 0.4, Math.PI, 0, false);
+            ctx.quadraticCurveTo(0, 7 - pulse * 0.5, -(13 + pulse * 0.4), 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // Inner glowing nucleus
+            ctx.fillStyle = `rgba(255, 232, 250, ${(vis * 0.85).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(0, -3, 3.6, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (h.type === 'sleeper') {
+            const col = h.awake ? [255, 114, 102] : [255, 204, 108];
+            const quiver = h.telegraph > 0 ? (Math.random() - 0.5) * 3.5 : 0;
+            ctx.translate(quiver, quiver);
+            ctx.rotate(h.angle);
+
+            // Glow
+            const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 28);
+            glow.addColorStop(0, rgbStr(col, vis * 0.42));
+            glow.addColorStop(1, rgbStr(col, 0));
+            ctx.fillStyle = glow;
+            ctx.beginPath();
+            ctx.arc(0, 0, 28, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Sleek organic fish body
+            ctx.fillStyle = rgbStr(col, vis * 0.25);
+            ctx.strokeStyle = rgbStr(col, vis * 0.95);
+            ctx.lineWidth = 2.1;
+            ctx.beginPath();
+            ctx.moveTo(15, 0);
+            ctx.quadraticCurveTo(4, -10, -12, -3);
+            ctx.lineTo(-19, -8);
+            ctx.lineTo(-15, 0);
+            ctx.lineTo(-19, 8);
+            ctx.lineTo(-12, 3);
+            ctx.quadraticCurveTo(4, 10, 15, 0);
+            ctx.fill();
+            ctx.stroke();
+
+            // Eye: closed slit when asleep, bright glowing eye when awake
+            if (h.awake) {
+              ctx.fillStyle = `rgba(255, 250, 220, ${vis.toFixed(3)})`;
+              ctx.beginPath();
+              ctx.arc(7, -2, 2.8, 0, Math.PI * 2);
+              ctx.fill();
+            } else {
+              ctx.strokeStyle = rgbStr(col, vis * 0.75);
+              ctx.lineWidth = 1.4;
+              ctx.beginPath();
+              ctx.moveTo(5, -1.5);
+              ctx.lineTo(9.5, -1.5);
+              ctx.stroke();
+            }
+          } else if (h.type === 'coral') {
+            const col = h.triggered ? [255, 220, 128] : [255, 136, 114];
+            const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 30);
+            glow.addColorStop(0, rgbStr(col, vis * 0.45));
+            glow.addColorStop(1, rgbStr(col, 0));
+            ctx.fillStyle = glow;
+            ctx.beginPath();
+            ctx.arc(0, 0, 30, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Organic branching coral antlers facing inward
+            const dir = -h.side;
+            ctx.strokeStyle = rgbStr(col, vis * 0.95);
+            ctx.lineWidth = 2.8;
+            ctx.lineCap = 'round';
+            const branches = [
+              [0, 0, dir * 14, -11],
+              [dir * 6, -5, dir * 17, -2],
+              [0, 2, dir * 15, 9],
+              [dir * 5, 5, dir * 10, 14]
+            ];
+            for (let b = 0; b < branches.length; b++) {
+              const br = branches[b];
+              ctx.beginPath();
+              ctx.moveTo(br[0], br[1]);
+              ctx.lineTo(br[2], br[3]);
+              ctx.stroke();
+              // Glowing tips
+              ctx.fillStyle = `rgba(255, 238, 192, ${(vis * 0.9).toFixed(3)})`;
+              ctx.beginPath();
+              ctx.arc(br[2], br[3], 2.4, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+
+          ctx.restore();
+        }
+      }
+
+      function renderSonarPulses() {
+        const segments = 56;
+        for (let i = 0; i < MAX_PULSES; i++) {
+          const w = pulsePool[i];
+          if (!w.active) continue;
+          const safeRadius = Math.max(1, w.radius);
+          const progress = safeRadius / Math.max(1, w.maxRadius);
+          const fade = Math.pow(Math.max(0, 1 - progress), 1.35);
+          if (fade <= 0.01) continue;
+
+          // Build elegant wave ring path with subtle organic harmonic distortion
+          ctx.beginPath();
+          const distortAmp = (w.isCharged ? 4.2 : 2.6) * (0.35 + progress * 0.65);
+          for (let s = 0; s <= segments; s++) {
+            const ang = (s / segments) * Math.PI * 2;
+            const wobble = Math.sin(ang * 5 + state.time * 4.2 + w.seed) * distortAmp
+                         + Math.cos(ang * 3 - state.time * 2.8) * (distortAmp * 0.45);
+            const r = safeRadius + wobble;
+            const px = w.x + Math.cos(ang) * r;
+            const py = w.y + Math.sin(ang) * r;
+            if (s === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+
+          // Faint wide atmospheric halo (lightweight stroke instead of full-area gradient fill)
+          ctx.strokeStyle = `rgba(${w.r},${w.g},${w.b},${(fade * (w.isCharged ? 0.14 : 0.09)).toFixed(3)})`;
+          ctx.lineWidth = w.isCharged ? 26 : 16;
+          ctx.stroke();
+
+          // Soft mid glow stroke
+          ctx.strokeStyle = `rgba(${w.r},${w.g},${w.b},${(fade * 0.34).toFixed(3)})`;
+          ctx.lineWidth = w.isCharged ? 7.5 : 5;
+          ctx.stroke();
+
+          // Crisp luminous ring
+          ctx.strokeStyle = `rgba(${Math.min(255, w.r + 60)},${Math.min(255, w.g + 40)},${Math.min(255, w.b + 40)},${(fade * 0.92).toFixed(3)})`;
+          ctx.lineWidth = w.isCharged ? 2.4 : 1.7;
+          ctx.stroke();
+
+          // Secondary harmonic inner ring for charged or coral pulses
+          if (w.isCharged && safeRadius > 28) {
+            ctx.strokeStyle = `rgba(${w.r},${w.g},${w.b},${(fade * 0.42).toFixed(3)})`;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(w.x, w.y, safeRadius * 0.86, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+      }
+
+      function renderPlayer() {
+        const p = state.player;
+        const blinkOff = state.invulnTimer > 0 && Math.floor(state.time * 18) % 2 === 0;
+
+        ctx.save();
+        ctx.translate(p.x, p.y);
+
+        // Diegetic Charge Ring around creature while charging a pulse
+        if (input.charging && state.mode === 'playing') {
+          const r = 20 + input.chargeRatio * 14;
+          ctx.strokeStyle = `rgba(240, 110, 255, ${(0.35 + input.chargeRatio * 0.55).toFixed(3)})`;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(0, 0, r, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * input.chargeRatio);
+          ctx.stroke();
+        }
+
+        // Soft bioluminescent aura around player (tiny safe sight radius)
+        const auraR = 54 + (input.charging ? input.chargeRatio * 18 : 0);
+        const aura = ctx.createRadialGradient(0, 0, 2, 0, 0, auraR);
+        const coreColor = p.hitFlash > 0 ? [255, 112, 138] : [72, 240, 255];
+        aura.addColorStop(0, rgbStr(coreColor, blinkOff ? 0.25 : 0.42));
+        aura.addColorStop(0.45, rgbStr(coreColor, blinkOff ? 0.08 : 0.14));
+        aura.addColorStop(1, rgbStr(coreColor, 0));
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Creature body oriented smoothly to velocity
+        ctx.rotate(p.angle - Math.PI * 0.5);
+        ctx.scale(p.squashX, p.squashY);
+        if (blinkOff) ctx.globalAlpha = 0.45;
+
+        // Delicate trailing cilia fins
+        const finWave = Math.sin(state.time * 10) * 3.5;
+        ctx.strokeStyle = 'rgba(130, 248, 255, 0.72)';
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-4, -7);
+        ctx.quadraticCurveTo(-7 + finWave * 0.5, -15, -3 + finWave, -21);
+        ctx.moveTo(4, -7);
+        ctx.quadraticCurveTo(7 - finWave * 0.5, -15, 3 - finWave, -21);
+        ctx.stroke();
+
+        // Translucent teardrop organism silhouette
+        ctx.fillStyle = p.hitFlash > 0 ? 'rgba(255, 140, 160, 0.7)' : 'rgba(72, 240, 255, 0.26)';
+        ctx.strokeStyle = p.hitFlash > 0 ? '#ff9eb0' : '#aef8ff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, 13);
+        ctx.bezierCurveTo(10, 8, 10, -5, 0, -11);
+        ctx.bezierCurveTo(-10, -5, -10, 8, 0, 13);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Luminous inner core
+        ctx.fillStyle = '#f2ffff';
+        ctx.beginPath();
+        ctx.arc(0, 2, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function renderParticles() {
+        for (let i = 0; i < MAX_PARTICLES; i++) {
+          const p = particlePool[i];
+          if (!p.active) continue;
+          ctx.fillStyle = `rgba(${p.r},${p.g},${p.b},${(p.alpha * 0.85).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * (0.45 + p.alpha * 0.55), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      function renderFloatingTexts() {
+        ctx.font = '600 13px "Avenir Next", "Trebuchet MS", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        for (let i = 0; i < MAX_TEXTS; i++) {
+          const t = textPool[i];
+          if (!t.active) continue;
+          const a = Math.min(1, (t.life / t.maxLife) * 1.4);
+          ctx.globalAlpha = a;
+          ctx.fillStyle = 'rgba(2, 8, 18, 0.75)';
+          ctx.fillText(t.text, t.x + 1, t.y + 1);
+          ctx.fillStyle = t.color;
+          ctx.fillText(t.text, t.x, t.y);
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      /* =====================================================================
+         SECTION 10: HUD UPDATES & GAME STATE MACHINE
+         ===================================================================== */
+      function rebuildLivesHUD(maxLives) {
+        if (!dom.livesWrap) return;
+        if (dom.lives.length !== maxLives) {
+          dom.livesWrap.innerHTML = '';
+          for (let i = 0; i < maxLives; i++) {
+            const span = document.createElement('span');
+            span.className = 'life-dot';
+            span.dataset.life = String(i);
+            const ringColor = i >= CONFIG.MAX_LIVES ? 'rgba(72, 240, 255, 0.7)' : '';
+            const fillColor = i >= CONFIG.MAX_LIVES ? '#48f0ff' : '';
+            span.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true"><circle class="orb-ring" cx="8" cy="8" r="6.2"${ringColor ? ` style="stroke:${ringColor}"` : ''}></circle><circle class="orb-fill" cx="8" cy="8" r="4.1"${fillColor ? ` style="fill:${fillColor}"` : ''}></circle></svg>`;
+            dom.livesWrap.appendChild(span);
+          }
+          dom.lives = Array.from(dom.livesWrap.querySelectorAll('.life-dot'));
+        }
+      }
+
+      function updateLivesHUD(lives) {
+        const mods = AbyssalCore.getUpgradeModifiers(stationData.upgrades);
+        rebuildLivesHUD(mods.maxLives);
+        for (let i = 0; i < dom.lives.length; i++) {
+          const dot = dom.lives[i];
+          const wasFull = !dot.classList.contains('empty');
+          const isFull = i < lives;
+          dot.classList.toggle('empty', !isFull);
+          if (wasFull && !isFull) {
+            dot.classList.add('hit-flash');
+            setTimeout(() => dot.classList.remove('hit-flash'), 420);
+          }
+        }
+      }
+
+      function renderShopUI() {
+        const u = stationData.upgrades;
+        const bank = stationData.bank;
+        const mods = AbyssalCore.getUpgradeModifiers(u);
+        const affordable = AbyssalCore.hasAffordableUpgrade(bank, u);
+
+        dom.shopBankVal.textContent = String(bank);
+
+        // Update station CTA affordance cues on Title & Game Over screens
+        dom.btnShopTitle.classList.toggle('has-upgrade', affordable);
+        dom.btnShopGameOver.classList.toggle('has-upgrade', affordable);
+        dom.titleStationNote.style.display = affordable ? '' : 'none';
+        dom.endStationNote.style.display = affordable ? '' : 'none';
+
+        // Sonar Power row
+        const sonarCost = AbyssalCore.getUpgradeCost('sonar', u.sonar);
+        const sonarReachPct = Math.round(mods.sonarRadiusMult * 100);
+        const sonarRevPct = Math.round(mods.sonarRevealMult * 100);
+        dom.shopLvl.sonar.textContent = `Lv ${u.sonar}/${UPGRADES.sonar.maxLevel}`;
+        dom.shopStat.sonar.textContent = sonarCost !== null
+          ? `${sonarReachPct}% → ${sonarReachPct + 12}% reach · ${sonarRevPct}% → ${sonarRevPct + 14}% reveal`
+          : `${sonarReachPct}% reach · ${sonarRevPct}% reveal (Max)`;
+        renderUpgradePips(dom.shopPips.sonar, u.sonar, UPGRADES.sonar.maxLevel);
+        configureBuyButton(dom.shopBuy.sonar, 'Sonar Power', sonarCost, bank);
+
+        // Energy Regen row
+        const regenCost = AbyssalCore.getUpgradeCost('regen', u.regen);
+        const nextRegen = (CONFIG.ENERGY_REGEN_PER_SEC * (1 + (u.regen + 1) * 0.22)).toFixed(1);
+        dom.shopLvl.regen.textContent = `Lv ${u.regen}/${UPGRADES.regen.maxLevel}`;
+        dom.shopStat.regen.textContent = regenCost !== null
+          ? `${mods.regenPerSec.toFixed(1)} → ${nextRegen}/s regen · +${mods.planktonEnergy} → +${mods.planktonEnergy + 2}/plankton`
+          : `${mods.regenPerSec.toFixed(1)}/s regen · +${mods.planktonEnergy}/plankton (Max)`;
+        renderUpgradePips(dom.shopPips.regen, u.regen, UPGRADES.regen.maxLevel);
+        configureBuyButton(dom.shopBuy.regen, 'Energy Regen', regenCost, bank);
+
+        // Hull Armor row
+        const armorCost = AbyssalCore.getUpgradeCost('armor', u.armor);
+        dom.shopLvl.armor.textContent = `Lv ${u.armor}/${UPGRADES.armor.maxLevel}`;
+        dom.shopStat.armor.textContent = armorCost !== null
+          ? `${mods.maxLives} → ${mods.maxLives + 1} hull · ${mods.invulnDuration.toFixed(2)}s → ${(mods.invulnDuration + 0.25).toFixed(2)}s shield`
+          : `${mods.maxLives} hull · ${mods.invulnDuration.toFixed(2)}s shield (Max)`;
+        renderUpgradePips(dom.shopPips.armor, u.armor, UPGRADES.armor.maxLevel);
+        configureBuyButton(dom.shopBuy.armor, 'Hull Armor', armorCost, bank);
+      }
+
+      function renderUpgradePips(container, level, maxLevel) {
+        if (!container) return;
+        let html = '';
+        for (let i = 0; i < maxLevel; i++) {
+          html += `<span class="shop-pip${i < level ? ' filled' : ''}"></span>`;
+        }
+        container.innerHTML = html;
+      }
+
+      function configureBuyButton(btn, label, cost, bank) {
+        if (cost === null) {
+          btn.textContent = 'Maxed';
+          btn.disabled = true;
+          btn.classList.add('maxed');
+          btn.setAttribute('aria-label', `${label} maxed out`);
+        } else {
+          btn.textContent = `${cost} pts`;
+          btn.disabled = bank < cost;
+          btn.classList.remove('maxed');
+          btn.setAttribute('aria-label', `Upgrade ${label} for ${cost} plankton points`);
+        }
+      }
+
+      function openResearchStation(returnMode) {
+        shopReturnMode = returnMode || 'title';
+        dom.btnShopBack.textContent = shopReturnMode === 'title' ? 'Main Menu' : 'Back';
+        clearInputs();
+        renderShopUI();
+        setMode('shop');
+        audio.setAmbientActive(false, 0);
+      }
+
+      function closeResearchStation() {
+        refreshTitleBest();
+        if (shopReturnMode === 'gameover') {
+          dom.endBankNote.textContent = `Plankton Bank: ${stationData.bank} pts`;
+          setMode('gameover');
+        } else {
+          setMode('title');
+        }
+      }
+
+      function buyUpgrade(upgradeId) {
+        audio.init();
+        const res = AbyssalCore.purchaseUpgrade(stationData.bank, stationData.upgrades, upgradeId);
+        if (!res.purchased) {
+          audio.playEmptyClick();
+          return;
+        }
+        stationData.bank = res.bank;
+        stationData.upgrades = res.upgrades;
+        saveStationData(stationData.bank, stationData.upgrades);
+        audio.playUpgrade();
+
+        const row = dom.shopRows[upgradeId];
+        if (row) {
+          row.classList.add('bought-flash');
+          setTimeout(() => row.classList.remove('bought-flash'), 340);
+        }
+
+        const mods = AbyssalCore.getUpgradeModifiers(stationData.upgrades);
+        rebuildLivesHUD(mods.maxLives);
+        renderShopUI();
+        refreshTitleBest();
+      }
+
+      function updateMuteIcons() {
+        const buttons = [dom.btnMuteHud, dom.btnMuteTitle];
+        for (let i = 0; i < buttons.length; i++) {
+          const btn = buttons[i];
+          btn.setAttribute('aria-pressed', audio.muted ? 'true' : 'false');
+          btn.setAttribute('aria-label', audio.muted ? 'Unmute sound' : 'Mute sound');
+          const waves = btn.querySelector('.snd-waves');
+          const off = btn.querySelector('.snd-off');
+          if (waves) waves.style.display = audio.muted ? 'none' : '';
+          if (off) off.style.display = audio.muted ? '' : 'none';
+        }
+      }
+
+      function updateHUD() {
+        const depthInt = Math.floor(state.depthMeters);
+        if (depthInt !== state.lastHudDepth) {
+          state.lastHudDepth = depthInt;
+          dom.depth.textContent = String(depthInt);
+        }
+
+        const totalScore = depthInt + state.bonusPoints;
+        if (totalScore !== state.lastHudScore) {
+          state.lastHudScore = totalScore;
+          dom.score.textContent = `${totalScore} pts`;
+        }
+
+        const biomeName = BIOMES[state.biomeIdx].name;
+        if (biomeName !== state.lastHudBiome) {
+          state.lastHudBiome = biomeName;
+          dom.biome.textContent = biomeName;
+        }
+
+        if (state.stealthStreak !== state.lastHudStealth) {
+          state.lastHudStealth = state.stealthStreak;
+          if (state.stealthStreak > 1) {
+            dom.stealth.textContent = `Stealth ×${state.stealthStreak}`;
+            dom.stealth.classList.add('active');
+          } else {
+            dom.stealth.classList.remove('active');
+          }
+        }
+
+        // Curved SVG energy arc (only mutate SVG attributes when values meaningfully change)
+        const pct = Math.round(state.energy);
+        const ghostPct = Math.round(state.energyGhost);
+        const isBlind = state.energy < CONFIG.MIN_PULSE_ENERGY;
+
+        if (pct !== state.lastHudEnergy || isBlind !== state.lastHudBlind || input.charging !== state.lastHudCharging) {
+          state.lastHudEnergy = pct;
+          state.lastHudBlind = isBlind;
+          state.lastHudCharging = input.charging;
+          dom.energyPct.textContent = `${pct}%`;
+          dom.energyStatus.textContent = isBlind ? 'Blind' : (input.charging ? 'Charging' : 'Echo');
+          dom.energyLabelRow.classList.toggle('blind', isBlind);
+          dom.energyFill.style.stroke = isBlind ? '#ff617d' : (input.charging ? '#f06eff' : '#48f0ff');
+        }
+
+        const arcEnergy = Math.round(state.energy * 2) / 2;
+        if (arcEnergy !== state.lastHudArcEnergy) {
+          state.lastHudArcEnergy = arcEnergy;
+          dom.energyFill.setAttribute('stroke-dashoffset', String(100 - arcEnergy));
+        }
+
+        const arcGhost = Math.round(state.energyGhost * 2) / 2;
+        if (arcGhost !== state.lastHudArcGhost) {
+          state.lastHudArcGhost = arcGhost;
+          dom.energyGhost.setAttribute('stroke-dashoffset', String(100 - arcGhost));
+        }
+
+        if (input.charging) {
+          const chargeSpan = Math.min(state.energy, CONFIG.TAP_PULSE_COST + input.chargeRatio * CONFIG.CHARGE_EXTRA_COST);
+          dom.energyCharge.setAttribute('stroke-dasharray', `${chargeSpan.toFixed(1)} 100`);
+          dom.energyCharge.setAttribute('opacity', '0.95');
+        } else if (dom.energyCharge.getAttribute('opacity') !== '0') {
+          dom.energyCharge.setAttribute('opacity', '0');
+        }
+      }
+
+      function clearInputs() {
+        input.keys.clear();
+        input.pressActive = false;
+        input.spaceHeld = false;
+        input.spaceDuration = 0;
+        input.pressDuration = 0;
+        input.charging = false;
+        input.chargeRatio = 0;
+        audio.updateChargeHum(false, 0);
+      }
+
+      function setMode(nextMode) {
+        state.mode = nextMode;
+        document.body.dataset.state = nextMode;
+      }
+
+      function startDive(fromUserGesture = true) {
+        if (fromUserGesture) {
+          audio.init();
+        }
+        clearInputs();
+        if (document.activeElement && document.activeElement.blur) {
+          document.activeElement.blur();
+        }
+        resetWorld();
+        state.lastHudDepth = -1;
+        state.lastHudScore = -1;
+        state.lastHudEnergy = -1;
+        state.lastHudArcEnergy = -1;
+        state.lastHudArcGhost = -1;
+        const mods = AbyssalCore.getUpgradeModifiers(stationData.upgrades);
+        updateLivesHUD(mods.maxLives);
+        dom.best.textContent = `${bestRecord.depth} m`;
+        dom.tutorial.classList.add('visible');
+        dom.biomeToast.classList.remove('visible');
+
+        setMode('playing');
+        if (fromUserGesture) {
+          audio.setAmbientActive(true, 0);
+        }
+        updateHUD();
+
+        // Free welcoming opening echo pulse scaled with Sonar Power
+        spawnPulseWave(
+          state.player.x,
+          state.player.y,
+          Math.min(viewW, viewH) * 0.44 * mods.sonarRadiusMult,
+          310 * (1 + (mods.sonarRadiusMult - 1) * 0.45),
+          3.1 * mods.sonarRevealMult,
+          false,
+          false,
+          [72, 240, 255]
+        );
+        const sample = sampleTunnelAtY(state.player.y + 195);
+        state.gapBeacon.x = sample.centerX;
+        state.gapBeacon.y = state.player.y + 195;
+        state.gapBeacon.reveal = 1.8;
+        if (fromUserGesture) {
+          audio.playSonarPing(0);
+        }
+      }
+
+      function pauseGame() {
+        if (state.mode !== 'playing' || state.pendingGameOver) return;
+        clearInputs();
+        dom.pauseBiome.textContent = `${BIOMES[state.biomeIdx].name} · ${Math.floor(state.depthMeters)} m`;
+        setMode('paused');
+        audio.setAmbientActive(false, state.biomeIdx);
+      }
+
+      function resumeGame() {
+        if (state.mode !== 'paused') return;
+        clearInputs();
+        if (document.activeElement && document.activeElement.blur) {
+          document.activeElement.blur();
+        }
+        setMode('playing');
+        audio.setAmbientActive(true, state.biomeIdx);
+      }
+
+      function returnToTitle() {
+        clearInputs();
+        dom.tutorial.classList.remove('visible');
+        dom.biomeToast.classList.remove('visible');
+        refreshTitleBest();
+        setMode('title');
+        audio.setAmbientActive(false, 0);
+      }
+
+      function finishRun() {
+        clearInputs();
+        const finalDepth = Math.round(state.depthMeters);
+        const finalScore = finalDepth + state.bonusPoints;
+        const isNewBest = finalDepth > bestRecord.depth;
+
+        if (isNewBest) bestRecord.depth = finalDepth;
+        if (finalScore > bestRecord.score) bestRecord.score = finalScore;
+        saveBest(bestRecord.depth, bestRecord.score);
+
+        dom.endDepth.textContent = `${finalDepth} m`;
+        dom.endBest.textContent = `${bestRecord.depth} m`;
+        dom.endScore.textContent = String(finalScore);
+        dom.endPlankton.textContent = String(state.planktonCount);
+        dom.endBiome.textContent = BIOMES[state.biomeIdx].name;
+        dom.endNewRecord.classList.toggle('visible', isNewBest && finalDepth > 0);
+        dom.endBankNote.textContent = state.bonusPoints > 0
+          ? `+${state.bonusPoints} pts collected · ${stationData.bank} pts in Research Bank`
+          : `Research Bank: ${stationData.bank} pts`;
+        dom.best.textContent = `${bestRecord.depth} m`;
+        renderShopUI();
+        refreshTitleBest();
+
+        dom.tutorial.classList.remove('visible');
+        dom.biomeToast.classList.remove('visible');
+        setMode('gameover');
+        audio.setAmbientActive(false, state.biomeIdx);
+      }
+
+      function refreshTitleBest() {
+        const parts = [];
+        if (bestRecord.depth > 0) {
+          parts.push(`Best Dive <strong>${bestRecord.depth} m</strong>`);
+        }
+        if (stationData.bank > 0) {
+          parts.push(`<span style="color:var(--accent-gold);font-weight:700;">${stationData.bank}</span> Plankton pts`);
+        }
+        dom.titleBest.innerHTML = parts.join(' <span class="hud-sep" aria-hidden="true">·</span> ');
+      }
+
+      /* =====================================================================
+         SECTION 11: RESPONSIVE CANVAS & INPUT CONTROLLERS
+         ===================================================================== */
+      function resizeCanvas() {
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(viewW * dpr);
+        canvas.height = Math.round(viewH * dpr);
+        canvas.style.width = `${viewW}px`;
+        canvas.style.height = `${viewH}px`;
+
+        if (state.mode === 'title') {
+          state.player.x = viewW * 0.5;
+          state.player.y = viewH * 0.20;
+        } else {
+          state.player.x = AbyssalCore.clamp(state.player.x, 24, viewW - 24);
+          state.player.y = AbyssalCore.clamp(state.player.y, viewH * 0.14, viewH * 0.80);
+          // Re-clamp existing tunnel slices proportionally on device rotation
+          for (let i = 0; i < state.slices.length; i++) {
+            const s = state.slices[i];
+            const half = Math.min(s.gapWidth * 0.5, viewW * 0.36);
+            s.centerX = AbyssalCore.clamp(s.centerX, half + 28, viewW - half - 28);
+            s.leftX = s.centerX - half;
+            s.rightX = s.centerX + half;
+          }
+        }
+        initMarineSnow();
+      }
+
+      window.addEventListener('resize', resizeCanvas);
+      window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 120));
+
+      // Canvas Pointer Controls (Unified Mouse + Touch)
+      canvas.addEventListener('pointerdown', (e) => {
+        if (state.mode !== 'playing') return;
+        audio.init();
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+
+        // Multi-touch support: second finger tap emits instant pulse while dragging!
+        if (input.pressActive && e.pointerType === 'touch' && e.pointerId !== input.pointerId) {
+          emitPlayerPulse(0);
+          return;
+        }
+
+        input.pointerActive = true;
+        input.pointerId = e.pointerId;
+        input.pointerIsTouch = e.pointerType === 'touch';
+        input.pointerX = x;
+        input.pointerY = y;
+        input.pressActive = true;
+        input.pressStartX = x;
+        input.pressStartY = y;
+        input.pressMoved = false;
+        input.pressDuration = 0;
+        input.charging = false;
+        input.chargeRatio = 0;
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (state.mode !== 'playing') return;
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+
+        if (e.pointerType === 'mouse' || (input.pressActive && e.pointerId === input.pointerId)) {
+          input.pointerActive = true;
+          input.pointerIsTouch = e.pointerType === 'touch';
+          input.pointerX = x;
+          input.pointerY = y;
+
+          if (input.pressActive && !input.pressMoved) {
+            if (Math.hypot(x - input.pressStartX, y - input.pressStartY) > 20) {
+              input.pressMoved = true;
+            }
+          }
+        }
+      });
+
+      function handlePointerRelease(e) {
+        if (!input.pressActive) return;
+        if (e.pointerId !== undefined && input.pointerId !== null && e.pointerId !== input.pointerId) return;
+
+        if (state.mode === 'playing') {
+          if (input.charging) {
+            emitPlayerPulse(input.chargeRatio);
+          } else if (!input.pointerIsTouch) {
+            // Desktop quick click always emits a pulse even if mouse drifted slightly
+            if (input.pressDuration < CONFIG.CHARGE_THRESHOLD_SEC + 0.15) {
+              emitPlayerPulse(0);
+            }
+          } else if (!input.pressMoved && input.pressDuration < 0.34) {
+            // Mobile quick tap emits a pulse
+            emitPlayerPulse(0);
+          }
+        }
+
+        input.pressActive = false;
+        input.pointerId = null;
+        input.pressDuration = 0;
+        input.charging = false;
+        input.chargeRatio = 0;
+        audio.updateChargeHum(false, 0);
+      }
+
+      window.addEventListener('pointerup', handlePointerRelease);
+      window.addEventListener('pointercancel', handlePointerRelease);
+
+      // Keyboard Controls
+      window.addEventListener('keydown', (e) => {
+        const code = e.code;
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
+          e.preventDefault();
+        }
+
+        if (code === 'KeyM' && !e.repeat) {
+          audio.init();
+          audio.setMuted(!audio.muted);
+          updateMuteIcons();
+          return;
+        }
+
+        if (code === 'Escape' && !e.repeat && state.mode === 'shop') {
+          closeResearchStation();
+          return;
+        }
+
+        if ((code === 'Escape' || code === 'KeyP') && !e.repeat) {
+          if (state.mode === 'playing') pauseGame();
+          else if (state.mode === 'paused') resumeGame();
+          return;
+        }
+
+        if (code === 'KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          if (state.mode === 'playing' || state.mode === 'paused') {
+            e.preventDefault();
+            startDive();
+            return;
+          }
+        }
+
+        if ((code === 'Space' || code === 'Enter') && !e.repeat) {
+          if (state.mode === 'title' || state.mode === 'gameover') {
+            startDive();
+            return;
+          }
+        }
+
+        if (state.mode !== 'playing') return;
+
+        if (code === 'Space' && !e.repeat) {
+          audio.init();
+          input.spaceHeld = true;
+          input.spaceDuration = 0;
+          input.charging = false;
+          input.chargeRatio = 0;
+          return;
+        }
+
+        input.keys.add(code);
+        // Typing a movement key disengages passive mouse cursor override until mouse moves again
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(code)) {
+          input.pointerActive = false;
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        const code = e.code;
+        input.keys.delete(code);
+        if (code === 'Space' && input.spaceHeld) {
+          const wasCharging = input.charging;
+          const ratio = input.chargeRatio;
+          input.spaceHeld = false;
+          input.spaceDuration = 0;
+          input.charging = false;
+          input.chargeRatio = 0;
+          audio.updateChargeHum(false, 0);
+          if (state.mode === 'playing') {
+            emitPlayerPulse(wasCharging ? ratio : 0);
+          }
+        }
+      });
+
+      // Hygiene: clear held keys on focus loss (never auto-pause on blur)
+      window.addEventListener('blur', clearInputs);
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) clearInputs();
+      });
+
+      // UI Button Bindings
+      dom.btnStart.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        startDive();
+      });
+
+      dom.btnPause.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.currentTarget.blur();
+        pauseGame();
+      });
+
+      dom.btnMenuHud.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.currentTarget.blur();
+        returnToTitle();
+      });
+
+      dom.btnResume.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        resumeGame();
+      });
+
+      dom.btnPauseRestart.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        startDive();
+      });
+
+      dom.btnPauseTitle.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        returnToTitle();
+      });
+
+      dom.btnRestart.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.currentTarget.blur();
+        startDive();
+      });
+
+      dom.btnGameOverMenu.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.currentTarget.blur();
+        returnToTitle();
+      });
+
+      dom.btnShopTitle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.currentTarget.blur();
+        openResearchStation('title');
+      });
+
+      dom.btnShopGameOver.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.currentTarget.blur();
+        openResearchStation('gameover');
+      });
+
+      dom.btnShopBack.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        closeResearchStation();
+      });
+
+      dom.btnShopDive.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        startDive();
+      });
+
+      dom.shopBuyButtons.forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          e.currentTarget.blur();
+          buyUpgrade(btn.dataset.upgrade);
+        });
+      });
+
+      // Instant one-tap restart anywhere on Game Over backdrop (excluding interactive buttons)
+      dom.screenGameOver.addEventListener('click', (e) => {
+        if (state.mode === 'gameover' && !e.target.closest('button')) {
+          startDive();
+        }
+      });
+
+      function onMuteClick(e) {
+        e.stopPropagation();
+        e.currentTarget.blur();
+        audio.init();
+        audio.setMuted(!audio.muted);
+        updateMuteIcons();
+      }
+      dom.btnMuteHud.addEventListener('click', onMuteClick);
+      dom.btnMuteTitle.addEventListener('click', onMuteClick);
+
+      /* =====================================================================
+         SECTION 12: BOOTSTRAP & 60 FPS REQUESTANIMATIONFRAME LOOP
+         ===================================================================== */
+      resizeCanvas();
+      refreshTitleBest();
+      renderShopUI();
+      updateMuteIcons();
+      updateLivesHUD(AbyssalCore.getUpgradeModifiers(stationData.upgrades).maxLives);
+      dom.best.textContent = `${bestRecord.depth} m`;
+
+      // Support ?autostart=1 for instant direct play without triggering autoplay warnings
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('autostart') === '1') {
+        startDive(false);
+      }
+
+      let lastFrameTime = null;
+      function frame(now) {
+        const rawDt = lastFrameTime === null ? 0.016 : (now - lastFrameTime) / 1000;
+        lastFrameTime = now;
+        update(rawDt);
+        render();
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

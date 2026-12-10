@@ -1,0 +1,6 @@
+{
+  "name": "Abyssal Echo",
+  "description": "Bioluminescent sonar survival game in a single self-contained HTML file. Emit echo pulses to illuminate the dark abyss, evade sound-reactive hazards, and descend through shifting biomes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
