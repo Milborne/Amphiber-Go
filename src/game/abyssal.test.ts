@@ -2,30 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
+import { AmphiberCore as core } from './core';
 
-function loadAbyssalCore() {
-  const htmlPath = path.resolve(process.cwd(), 'index.html');
-  const html = fs.readFileSync(htmlPath, 'utf8');
-  const startMarker = '// ABYSSAL_CORE_START';
-  const endMarker = '// ABYSSAL_CORE_END';
-  const startIdx = html.indexOf(startMarker);
-  const endIdx = html.indexOf(endMarker);
-  assert.ok(startIdx !== -1 && endIdx > startIdx, 'ABYSSAL_CORE markers must exist in index.html');
-
-  const coreSource = html.slice(startIdx, endIdx);
-  const sandbox: Record<string, unknown> = {};
-  vm.createContext(sandbox);
-  vm.runInContext(`${coreSource}\nthis.__AbyssalCore = AbyssalCore;`, sandbox);
-  return sandbox.__AbyssalCore as any;
-}
-
-const core = loadAbyssalCore();
-
-test('single HTML file has zero external library or asset dependencies', () => {
+test('entry HTML has zero external CDN library dependencies and imports extracted core module', () => {
   const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
   assert.equal(/<script[^>]+src=/i.test(html), false, 'Should not load external script tags');
   assert.equal(/<link[^>]+href=/i.test(html), false, 'Should not load external stylesheet/font links');
+  assert.equal(html.includes('./src/game/core/index.ts'), true, 'Entry HTML must import extracted TypeScript core');
+  assert.equal(html.includes('ABYSSAL_CORE_START'), false, 'Inline core duplication must be removed');
 });
 
 test('biomes transition every 500 meters across all 4 biomes', () => {
@@ -106,16 +90,19 @@ test('plankton grants energy and stealth bonus multiplier when collected without
 
 test('sound-reactive hazards respond distinctly to sonar pulses', () => {
   const jelly = core.reactHazardToPulse({ type: 'jellyfish', x: 100, y: 200 }, 240, 260, false);
+  assert.ok(jelly && 'targetX' in jelly);
   assert.equal(jelly.targetX, 240);
   assert.equal(jelly.targetY, 260);
   assert.ok(jelly.telegraph > 0);
 
   const fish = core.reactHazardToPulse({ type: 'sleeper', x: 100, y: 200 }, 240, 200, true);
+  assert.ok(fish && 'dashVx' in fish);
   assert.equal(fish.awake, true);
   assert.ok(fish.dashVx > 0, 'Woken fish should dart toward pulse side');
   assert.ok(fish.telegraph > 0);
 
   const coralReady = core.reactHazardToPulse({ type: 'coral', x: 50, y: 200, cooldown: 0 }, 150, 200, false);
+  assert.ok(coralReady && 'triggered' in coralReady);
   assert.equal(coralReady.triggered, true);
   const coralCooling = core.reactHazardToPulse({ type: 'coral', x: 50, y: 200, cooldown: 2 }, 150, 200, false);
   assert.equal(coralCooling, null);
@@ -139,7 +126,7 @@ test('three hits end the run and invulnerability blocks overlapping hits', () =>
 
 test('clampDt guards against negative first-frame deltas and large tab-switch spikes', () => {
   assert.equal(core.clampDt(-0.2), 0);
-  assert.equal(core.clampDt(NaN), 0);
+  assert.equal(core.clampDt(Number.NaN), 0);
   assert.equal(core.clampDt(0.016), 0.016);
   assert.equal(core.clampDt(0.5), 0.05);
 });
@@ -182,6 +169,7 @@ test('permanent upgrades boost sonar reach/reveal, energy regen/plankton energy,
   // Sonar Power boosts pulse radius and reveal duration
   const basePulse = core.computePulseParams(100, 0, 800, baseUpgrades);
   const strongPulse = core.computePulseParams(100, 0, 800, upgraded);
+  assert.ok(basePulse && strongPulse);
   assert.ok(strongPulse.maxRadius > basePulse.maxRadius);
   assert.ok(strongPulse.revealDuration > basePulse.revealDuration);
 
@@ -201,5 +189,3 @@ test('permanent upgrades boost sonar reach/reveal, energy regen/plankton energy,
   assert.equal(armorMods.maxLives, 5);
   assert.ok(armorMods.invulnDuration > baseMods.invulnDuration);
 });
-
-

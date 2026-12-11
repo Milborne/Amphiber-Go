@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Abyssal Echo — Listen to the dark</title>
-  <meta name="description" content="Bioluminescent sonar survival game. Emit echo pulses to illuminate the dark abyss, evade sound-reactive hazards, and descend through shifting biomes." />
-  <meta property="og:title" content="Abyssal Echo" />
-  <meta property="og:description" content="Listen to the dark. Emit sonar pulses to reveal an unseen bioluminescent abyss." />
+  <title>AMPHIBER-GO</title>
+  <meta name="description" content="Underwater sonar survival arcade game. Emit echo pulses to illuminate the dark depths, evade sound-reactive hazards, and descend through shifting biomes." />
+  <meta property="og:title" content="AMPHIBER-GO" />
+  <meta property="og:description" content="Underwater sonar survival arcade game. Emit echo pulses to reveal hidden dangers and survive the depths." />
   <meta property="og:type" content="website" />
   <meta name="twitter:card" content="summary_large_image" />
   <style>
@@ -1049,7 +1049,7 @@
 </head>
 <body data-state="title">
   <!-- Main Fullscreen Canvas -->
-  <canvas id="game-canvas" data-testid="game-canvas" aria-label="Abyssal Echo game viewport"></canvas>
+  <canvas id="game-canvas" data-testid="game-canvas" aria-label="AMPHIBER-GO game viewport"></canvas>
 
   <!-- Biome Transition Announcement -->
   <div id="biome-toast" aria-live="polite">
@@ -1150,7 +1150,7 @@
   </div>
 
   <!-- Title Screen -->
-  <section class="overlay-screen" id="screen-title" aria-label="Abyssal Echo title screen">
+  <section class="overlay-screen" id="screen-title" aria-label="AMPHIBER-GO title screen">
     <div class="title-top-bar">
       <div class="title-best-record" id="title-best-record"></div>
       <button type="button" class="icon-btn" id="btn-mute-title" aria-label="Toggle sound" title="Mute (M)">
@@ -1164,7 +1164,7 @@
 
     <div class="title-hero">
       <!-- Bespoke Inline SVG Title Emblem -->
-      <svg class="title-emblem" viewBox="0 0 420 138" role="img" aria-label="Abyssal Echo">
+      <svg class="title-emblem" viewBox="0 0 420 138" role="img" aria-label="AMPHIBER-GO">
         <defs>
           <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
             <stop offset="0%" stop-color="#e8ffff" stop-opacity="1"></stop>
@@ -1181,8 +1181,8 @@
           <path d="M 0 -7 C 4.5 -2, 5 4, 0 8 C -5 4, -4.5 -2, 0 -7 Z" fill="#e8ffff"></path>
         </g>
         <!-- Wordmark -->
-        <text x="210" y="102" text-anchor="middle" fill="#e8f8ff" font-size="38" font-weight="700" letter-spacing="10" style="font-family: var(--font-display);">ABYSSAL</text>
-        <text x="210" y="128" text-anchor="middle" fill="#48f0ff" font-size="19" font-weight="600" letter-spacing="15" style="font-family: var(--font-display);">ECHO</text>
+        <text x="210" y="102" text-anchor="middle" fill="#e8f8ff" font-size="36" font-weight="700" letter-spacing="8" style="font-family: var(--font-display);">AMPHIBER</text>
+        <text x="210" y="128" text-anchor="middle" fill="#48f0ff" font-size="19" font-weight="600" letter-spacing="15" style="font-family: var(--font-display);">GO</text>
       </svg>
 
       <p class="title-tagline">Listen to the dark</p>
@@ -1368,756 +1368,67 @@
     </div>
   </section>
 
-  <script>
+  <script type="module">
+    import {
+      BIOMES,
+      CONFIG,
+      UPGRADES,
+      AmphiberCore,
+      createPlayerState,
+      stepPlayerMovement,
+      sampleTunnelAtY as sampleTunnelSliceAtY,
+      checkTunnelWallCollision,
+      createSeededRng,
+      generateRunSeed,
+      appendOpeningPlankton,
+      appendProceduralWorldSlice
+    } from './src/game/core/index.ts';
+    import {
+      InputController,
+      attachInputListeners
+    } from './src/game/input/inputController.ts';
+    import {
+      SoundEngine,
+      attachAudioLifecycleListeners
+    } from './src/audio/soundEngine.ts';
+    import {
+      MAX_PARTICLES,
+      MAX_TEXTS,
+      MAX_PULSES,
+      createEntityPools
+    } from './src/game/entities/pools.ts';
+
     (() => {
       'use strict';
 
       /* =====================================================================
-         SECTION 1: PURE GAME CORE & CONFIGURATION (Testable Engine Rules)
+         SECTION 1: PURE GAME CORE & CONFIGURATION (Imported from src/game/core)
          ===================================================================== */
-      // ABYSSAL_CORE_START
-      const BIOMES = [
-        {
-          id: 'reef',
-          name: 'Turquoise Reef',
-          minDepth: 0,
-          bgTop: [2, 9, 18],
-          bgBottom: [5, 24, 34],
-          wallColor: [56, 242, 255],
-          accentColor: [94, 255, 194],
-          hazardColor: [240, 110, 255],
-          currentColor: [82, 232, 255],
-          droneFreq: 55,
-          droneFilter: 210
-        },
-        {
-          id: 'kelp',
-          name: 'Green Kelp Forest',
-          minDepth: 500,
-          bgTop: [2, 12, 11],
-          bgBottom: [6, 30, 24],
-          wallColor: [78, 255, 184],
-          accentColor: [184, 255, 110],
-          hazardColor: [255, 196, 86],
-          currentColor: [94, 255, 194],
-          droneFreq: 49,
-          droneFilter: 185
-        },
-        {
-          id: 'rift',
-          name: 'Reddish Volcanic Rift',
-          minDepth: 1000,
-          bgTop: [12, 3, 7],
-          bgBottom: [28, 8, 12],
-          wallColor: [255, 102, 124],
-          accentColor: [255, 184, 92],
-          hazardColor: [255, 84, 152],
-          currentColor: [255, 138, 102],
-          droneFreq: 43.65,
-          droneFilter: 245
-        },
-        {
-          id: 'abyss',
-          name: 'Violet Abyss',
-          minDepth: 1500,
-          bgTop: [5, 2, 14],
-          bgBottom: [18, 6, 36],
-          wallColor: [192, 132, 252],
-          accentColor: [88, 234, 255],
-          hazardColor: [255, 94, 212],
-          currentColor: [176, 126, 255],
-          droneFreq: 38.89,
-          droneFilter: 165
-        }
-      ];
-
-      const CONFIG = {
-        MAX_LIVES: 3,
-        MAX_ENERGY: 100,
-        MIN_PULSE_ENERGY: 14,
-        TAP_PULSE_COST: 18,
-        CHARGE_EXTRA_COST: 26,
-        ENERGY_REGEN_PER_SEC: 5.8,
-        PLANKTON_ENERGY: 16,
-        PLANKTON_BASE_POINTS: 15,
-        STEALTH_WINDOW_SEC: 3.2,
-        MAX_STEALTH_MULT: 5,
-        CHARGE_THRESHOLD_SEC: 0.24,
-        CHARGE_FULL_SEC: 0.95,
-        PLAYER_RADIUS: 11,
-        INVULN_DURATION: 1.6,
-        HITSTOP_DURATION: 0.055,
-        DEFEAT_BEAT_DURATION: 0.55,
-        PIXELS_PER_METER: 11,
-        BASE_SCROLL_SPEED: 205, // ~18.6 m/s opening speed -> reaches 500m in ~25-27s
-        MAX_SCROLL_SPEED: 385,
-        BIOME_INTERVAL_METERS: 500,
-        SLICE_HEIGHT: 44
-      };
-
-      const UPGRADES = {
-        sonar: {
-          id: 'sonar',
-          name: 'Sonar Power',
-          maxLevel: 5,
-          costs: [45, 95, 165, 260, 390]
-        },
-        regen: {
-          id: 'regen',
-          name: 'Energy Regen',
-          maxLevel: 5,
-          costs: [40, 85, 150, 240, 360]
-        },
-        armor: {
-          id: 'armor',
-          name: 'Hull Armor',
-          maxLevel: 3,
-          costs: [75, 180, 340]
-        }
-      };
-
-      const AbyssalCore = {
-        BIOMES,
-        CONFIG,
-        UPGRADES,
-
-        normalizeUpgrades(raw) {
-          const src = raw && typeof raw === 'object' ? raw : {};
-          return {
-            sonar: this.clamp(Math.floor(Number(src.sonar) || 0), 0, UPGRADES.sonar.maxLevel),
-            regen: this.clamp(Math.floor(Number(src.regen) || 0), 0, UPGRADES.regen.maxLevel),
-            armor: this.clamp(Math.floor(Number(src.armor) || 0), 0, UPGRADES.armor.maxLevel)
-          };
-        },
-
-        getUpgradeCost(upgradeId, currentLevel) {
-          const def = UPGRADES[upgradeId];
-          if (!def || currentLevel < 0 || currentLevel >= def.maxLevel) return null;
-          return def.costs[currentLevel];
-        },
-
-        getUpgradeModifiers(upgrades) {
-          const u = this.normalizeUpgrades(upgrades);
-          return {
-            sonarRadiusMult: 1 + u.sonar * 0.12,
-            sonarRevealMult: 1 + u.sonar * 0.14,
-            regenPerSec: CONFIG.ENERGY_REGEN_PER_SEC * (1 + u.regen * 0.22),
-            planktonEnergy: CONFIG.PLANKTON_ENERGY + u.regen * 2,
-            maxLives: CONFIG.MAX_LIVES + u.armor,
-            invulnDuration: CONFIG.INVULN_DURATION + u.armor * 0.25
-          };
-        },
-
-        purchaseUpgrade(bankPoints, upgrades, upgradeId) {
-          const normalized = this.normalizeUpgrades(upgrades);
-          const bank = Math.max(0, Math.floor(Number(bankPoints) || 0));
-          const def = UPGRADES[upgradeId];
-          if (!def) return { purchased: false, bank, upgrades: normalized, cost: null };
-          const currentLevel = normalized[upgradeId];
-          const cost = this.getUpgradeCost(upgradeId, currentLevel);
-          if (cost === null || bank < cost) {
-            return { purchased: false, bank, upgrades: normalized, cost };
-          }
-          const nextUpgrades = { ...normalized, [upgradeId]: currentLevel + 1 };
-          return {
-            purchased: true,
-            bank: bank - cost,
-            upgrades: nextUpgrades,
-            cost
-          };
-        },
-
-        hasAffordableUpgrade(bankPoints, upgrades) {
-          const normalized = this.normalizeUpgrades(upgrades);
-          const bank = Math.max(0, Math.floor(Number(bankPoints) || 0));
-          const keys = Object.keys(UPGRADES);
-          for (let i = 0; i < keys.length; i++) {
-            const cost = this.getUpgradeCost(keys[i], normalized[keys[i]]);
-            if (cost !== null && bank >= cost) return true;
-          }
-          return false;
-        },
-
-        clamp(val, min, max) {
-          return val < min ? min : (val > max ? max : val);
-        },
-
-        clampDt(rawDt) {
-          if (!Number.isFinite(rawDt) || rawDt <= 0) return 0;
-          return rawDt > 0.05 ? 0.05 : rawDt;
-        },
-
-        lerp(a, b, t) {
-          return a + (b - a) * t;
-        },
-
-        getBiomeIndex(depthMeters) {
-          const idx = Math.floor(Math.max(0, depthMeters) / CONFIG.BIOME_INTERVAL_METERS);
-          return idx % BIOMES.length;
-        },
-
-        getBiome(depthMeters) {
-          return BIOMES[this.getBiomeIndex(depthMeters)];
-        },
-
-        getDifficulty(depthMeters) {
-          // Smooth 0..1 difficulty curve across 0..2200 meters, approachable opening
-          const d = Math.max(0, depthMeters);
-          const scrollSpeed = Math.min(
-            CONFIG.MAX_SCROLL_SPEED,
-            CONFIG.BASE_SCROLL_SPEED + d * 0.085
-          );
-          const narrowFactor = this.clamp(d / 1800, 0, 1);
-          const hazardDensity = this.clamp(0.24 + (d / 1400) * 0.72, 0.24, 0.96);
-          const currentChance = this.clamp(0.14 + (d / 1500) * 0.42, 0.14, 0.56);
-          return { scrollSpeed, narrowFactor, hazardDensity, currentChance };
-        },
-
-        computePulseParams(energy, chargeRatio, viewportMinDim, upgrades) {
-          const clampedCharge = this.clamp(chargeRatio, 0, 1);
-          if (energy < CONFIG.MIN_PULSE_ENERGY) {
-            return null; // Navigating blind: insufficient energy
-          }
-          const mods = this.getUpgradeModifiers(upgrades);
-          const isCharged = clampedCharge >= 0.12;
-          const rawCost = isCharged
-            ? CONFIG.TAP_PULSE_COST + clampedCharge * CONFIG.CHARGE_EXTRA_COST
-            : CONFIG.TAP_PULSE_COST;
-          const cost = Math.min(energy, rawCost);
-          const effectiveCharge = isCharged
-            ? this.clamp((cost - CONFIG.TAP_PULSE_COST) / CONFIG.CHARGE_EXTRA_COST, 0, 1)
-            : 0;
-          const scale = Math.max(360, viewportMinDim || 720);
-          const baseRadius = isCharged
-            ? scale * (0.46 + effectiveCharge * 0.34)
-            : scale * 0.38;
-          const maxRadius = baseRadius * mods.sonarRadiusMult;
-          const speed = (isCharged ? 340 + effectiveCharge * 120 : 310) * (1 + (mods.sonarRadiusMult - 1) * 0.45);
-          const baseReveal = isCharged
-            ? 3.8 + effectiveCharge * 2.4
-            : 2.75;
-          const revealDuration = baseReveal * mods.sonarRevealMult;
-          return {
-            cost,
-            isCharged,
-            charge: effectiveCharge,
-            maxRadius,
-            speed,
-            revealDuration
-          };
-        },
-
-        regenerateEnergy(energy, dt, upgrades) {
-          const mods = this.getUpgradeModifiers(upgrades);
-          return Math.min(CONFIG.MAX_ENERGY, energy + mods.regenPerSec * dt);
-        },
-
-        computePlanktonReward(currentEnergy, timeSinceLastPulse, currentStreak, upgrades) {
-          const mods = this.getUpgradeModifiers(upgrades);
-          const isStealth = timeSinceLastPulse >= CONFIG.STEALTH_WINDOW_SEC;
-          const nextStreak = isStealth
-            ? Math.min(CONFIG.MAX_STEALTH_MULT, Math.max(2, currentStreak + 1))
-            : 1;
-          const points = CONFIG.PLANKTON_BASE_POINTS * nextStreak;
-          const nextEnergy = Math.min(CONFIG.MAX_ENERGY, currentEnergy + mods.planktonEnergy);
-          return {
-            points,
-            nextEnergy,
-            nextStreak,
-            isStealth
-          };
-        },
-
-        generateTunnelSlice(prevCenterX, arenaWidth, depthMeters, rand01) {
-          const diff = this.getDifficulty(depthMeters);
-          // Opening 160m stays generously wide so player survives first seconds easily
-          const safeOpeningBoost = depthMeters < 160 ? (1 - depthMeters / 160) * 0.16 : 0;
-          const minGapPx = Math.max(118, CONFIG.PLAYER_RADIUS * 8.2);
-          const targetGapRatio = this.lerp(0.50, 0.25, diff.narrowFactor) + safeOpeningBoost;
-          const gapWidth = Math.max(minGapPx, Math.min(arenaWidth * 0.72, arenaWidth * targetGapRatio));
-
-          const margin = Math.max(44, arenaWidth * 0.09);
-          const halfGap = gapWidth * 0.5;
-          const minCenter = margin + halfGap;
-          const maxCenter = Math.max(minCenter, arenaWidth - margin - halfGap);
-
-          // Gently meander safe corridor center
-          const maxShift = Math.min(arenaWidth * 0.14, 72 + diff.narrowFactor * 52);
-          const rawShift = (rand01 - 0.5) * 2 * maxShift;
-          // In the first 90m keep center near the middle so no-input start is safe
-          const centerPull = depthMeters < 90 ? (arenaWidth * 0.5 - prevCenterX) * 0.35 : 0;
-          const centerX = this.clamp(prevCenterX + rawShift + centerPull, minCenter, maxCenter);
-
-          return {
-            leftX: centerX - halfGap,
-            rightX: centerX + halfGap,
-            centerX,
-            gapWidth
-          };
-        },
-
-        reactHazardToPulse(hazard, pulseX, pulseY, isCharged) {
-          const dx = pulseX - hazard.x;
-          const dy = pulseY - hazard.y;
-          const dist = Math.hypot(dx, dy) || 1;
-          if (hazard.type === 'jellyfish') {
-            // Jellyfish are drawn toward the origin of the sonar ping
-            return {
-              alert: 1,
-              telegraph: 0.32,
-              targetX: pulseX,
-              targetY: pulseY,
-              agitation: isCharged ? 1.45 : 1.0
-            };
-          }
-          if (hazard.type === 'sleeper') {
-            // Sleeping fish wake up and prepare to dart perpendicular/toward noise
-            const dashDirX = dx / dist;
-            const dashDirY = (dy / dist) * 0.65;
-            const mag = Math.hypot(dashDirX, dashDirY) || 1;
-            return {
-              awake: true,
-              telegraph: 0.44,
-              dashVx: (dashDirX / mag) * (isCharged ? 275 : 225),
-              dashVy: (dashDirY / mag) * (isCharged ? 165 : 130)
-            };
-          }
-          if (hazard.type === 'coral') {
-            // Screeching coral prepares to emit a secondary acoustic wave
-            if (hazard.cooldown <= 0) {
-              return {
-                triggered: true,
-                telegraph: 0.22,
-                cooldown: 4.5
-              };
-            }
-          }
-          return null;
-        },
-
-        applyDamage(state) {
-          if (state.invulnTimer > 0 || state.lives <= 0) {
-            return { tookDamage: false, lives: state.lives, gameOver: state.lives <= 0 };
-          }
-          const nextLives = Math.max(0, state.lives - 1);
-          return {
-            tookDamage: true,
-            lives: nextLives,
-            gameOver: nextLives === 0
-          };
-        }
-      };
-      // ABYSSAL_CORE_END
+      const AbyssalCore = AmphiberCore;
 
       /* =====================================================================
-         SECTION 2: PROCEDURAL WEB AUDIO ENGINE (No External Audio Files)
+         SECTION 2: PROCEDURAL WEB AUDIO ENGINE (Imported from src/audio/soundEngine)
          ===================================================================== */
-      class AbyssalAudio {
-        constructor() {
-          this.ctx = null;
-          this.master = null;
-          this.reverbInput = null;
-          this.droneOsc1 = null;
-          this.droneOsc2 = null;
-          this.droneFilter = null;
-          this.droneGain = null;
-          this.chargeOsc = null;
-          this.chargeGain = null;
-          this.muted = false;
-          this.unlocked = false;
-          this.currentBiomeIdx = 0;
-
-          try {
-            this.muted = localStorage.getItem('abyssal_echo_muted') === '1';
-          } catch (_) {
-            this.muted = false;
-          }
-        }
-
-        init() {
-          if (this.unlocked) {
-            if (this.ctx && this.ctx.state === 'suspended') {
-              this.ctx.resume().catch(() => {});
-            }
-            return;
-          }
-          const AudioCtx = window.AudioContext || window.webkitAudioContext;
-          if (!AudioCtx) return;
-          try {
-            this.ctx = new AudioCtx();
-            this.master = this.ctx.createGain();
-            this.master.gain.value = this.muted ? 0 : 0.72;
-            this.master.connect(this.ctx.destination);
-
-            // Synthesized multi-tap cavernous underwater reverb
-            this.reverbInput = this.ctx.createGain();
-            this.reverbInput.gain.value = 0.52;
-            const reverbFilter = this.ctx.createBiquadFilter();
-            reverbFilter.type = 'lowpass';
-            reverbFilter.frequency.value = 1150;
-
-            const delays = [0.17, 0.31, 0.49];
-            delays.forEach((time, i) => {
-              const d = this.ctx.createDelay(1.0);
-              d.delayTime.value = time;
-              const fb = this.ctx.createGain();
-              fb.gain.value = 0.36 - i * 0.05;
-              const lp = this.ctx.createBiquadFilter();
-              lp.type = 'lowpass';
-              lp.frequency.value = 900 - i * 160;
-              this.reverbInput.connect(d);
-              d.connect(lp);
-              lp.connect(fb);
-              fb.connect(d);
-              lp.connect(reverbFilter);
-            });
-            reverbFilter.connect(this.master);
-
-            // Continuous underwater ambient drone
-            this.droneGain = this.ctx.createGain();
-            this.droneGain.gain.value = 0.0001;
-            this.droneFilter = this.ctx.createBiquadFilter();
-            this.droneFilter.type = 'lowpass';
-            this.droneFilter.frequency.value = BIOMES[0].droneFilter;
-            this.droneFilter.Q.value = 2.4;
-
-            this.droneOsc1 = this.ctx.createOscillator();
-            this.droneOsc1.type = 'sine';
-            this.droneOsc1.frequency.value = BIOMES[0].droneFreq;
-
-            this.droneOsc2 = this.ctx.createOscillator();
-            this.droneOsc2.type = 'triangle';
-            this.droneOsc2.frequency.value = BIOMES[0].droneFreq * 1.498; // resonant fifth
-
-            const osc2Gain = this.ctx.createGain();
-            osc2Gain.gain.value = 0.28;
-
-            // Slow LFO breathing on drone filter
-            const lfo = this.ctx.createOscillator();
-            lfo.type = 'sine';
-            lfo.frequency.value = 0.14;
-            const lfoGain = this.ctx.createGain();
-            lfoGain.gain.value = 48;
-            lfo.connect(lfoGain);
-            lfoGain.connect(this.droneFilter.frequency);
-
-            this.droneOsc1.connect(this.droneFilter);
-            this.droneOsc2.connect(osc2Gain);
-            osc2Gain.connect(this.droneFilter);
-            this.droneFilter.connect(this.droneGain);
-            this.droneGain.connect(this.master);
-
-            this.droneOsc1.start();
-            this.droneOsc2.start();
-            lfo.start();
-
-            this.unlocked = true;
-          } catch (_) {
-            // Audio unavailable
-          }
-        }
-
-        setMuted(muted) {
-          this.muted = !!muted;
-          try {
-            localStorage.setItem('abyssal_echo_muted', this.muted ? '1' : '0');
-          } catch (_) {}
-          if (this.master && this.ctx) {
-            this.master.gain.setTargetAtTime(this.muted ? 0 : 0.72, this.ctx.currentTime, 0.04);
-          }
-        }
-
-        setAmbientActive(active, biomeIdx) {
-          if (!this.unlocked || !this.ctx || !this.droneGain) return;
-          const now = this.ctx.currentTime;
-          this.droneGain.gain.setTargetAtTime(active ? 0.13 : 0.0001, now, active ? 0.45 : 0.15);
-          if (typeof biomeIdx === 'number' && biomeIdx !== this.currentBiomeIdx) {
-            this.currentBiomeIdx = biomeIdx;
-            const b = BIOMES[biomeIdx % BIOMES.length];
-            this.droneOsc1.frequency.setTargetAtTime(b.droneFreq, now, 0.9);
-            this.droneOsc2.frequency.setTargetAtTime(b.droneFreq * 1.498, now, 0.9);
-            this.droneFilter.frequency.setTargetAtTime(b.droneFilter, now, 0.9);
-          }
-        }
-
-        playSonarPing(chargeRatio) {
-          if (!this.unlocked || this.muted || !this.ctx) return;
-          const now = this.ctx.currentTime;
-          const isCharged = chargeRatio > 0.12;
-          const baseFreq = isCharged ? 235 - chargeRatio * 65 : 320 + (Math.random() - 0.5) * 20;
-
-          // Deep resonant sine core
-          const osc = this.ctx.createOscillator();
-          const harmonic = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-          const harmGain = this.ctx.createGain();
-
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(baseFreq, now);
-          osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.64, now + (isCharged ? 0.85 : 0.42));
-
-          harmonic.type = 'triangle';
-          harmonic.frequency.setValueAtTime(baseFreq * 2.01, now);
-          harmonic.frequency.exponentialRampToValueAtTime(baseFreq * 1.32, now + 0.35);
-
-          const peak = isCharged ? 0.34 : 0.24;
-          gain.gain.setValueAtTime(0.0001, now);
-          gain.gain.linearRampToValueAtTime(peak, now + 0.014);
-          gain.gain.exponentialRampToValueAtTime(0.0001, now + (isCharged ? 1.25 : 0.72));
-
-          harmGain.gain.setValueAtTime(0.0001, now);
-          harmGain.gain.linearRampToValueAtTime(peak * 0.28, now + 0.01);
-          harmGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
-
-          osc.connect(gain);
-          harmonic.connect(harmGain);
-          harmGain.connect(gain);
-          gain.connect(this.master);
-          gain.connect(this.reverbInput);
-
-          osc.start(now);
-          harmonic.start(now);
-          osc.stop(now + 1.35);
-          harmonic.stop(now + 0.4);
-        }
-
-        updateChargeHum(active, ratio) {
-          if (!this.unlocked || !this.ctx) return;
-          const now = this.ctx.currentTime;
-          if (active && !this.muted) {
-            if (!this.chargeOsc) {
-              this.chargeOsc = this.ctx.createOscillator();
-              this.chargeGain = this.ctx.createGain();
-              this.chargeOsc.type = 'sine';
-              this.chargeOsc.frequency.value = 140;
-              this.chargeGain.gain.value = 0.0001;
-              this.chargeOsc.connect(this.chargeGain);
-              this.chargeGain.connect(this.master);
-              this.chargeOsc.start(now);
-            }
-            this.chargeOsc.frequency.setTargetAtTime(140 + ratio * 155, now, 0.04);
-            this.chargeGain.gain.setTargetAtTime(0.045 + ratio * 0.06, now, 0.05);
-          } else if (this.chargeOsc) {
-            const o = this.chargeOsc;
-            const g = this.chargeGain;
-            this.chargeOsc = null;
-            this.chargeGain = null;
-            g.gain.setTargetAtTime(0.0001, now, 0.03);
-            setTimeout(() => {
-              try { o.stop(); o.disconnect(); g.disconnect(); } catch (_) {}
-            }, 120);
-          }
-        }
-
-        playPlankton(stealthStreak) {
-          if (!this.unlocked || this.muted || !this.ctx) return;
-          const now = this.ctx.currentTime;
-          // Pentatonic ascending chimes for stealth streaks
-          const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
-          const freq = scale[Math.min(scale.length - 1, Math.max(0, stealthStreak - 1))] * (0.98 + Math.random() * 0.04);
-
-          const osc = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(freq, now);
-          osc.frequency.exponentialRampToValueAtTime(freq * 1.12, now + 0.14);
-
-          gain.gain.setValueAtTime(0.0001, now);
-          gain.gain.linearRampToValueAtTime(0.16, now + 0.01);
-          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
-
-          osc.connect(gain);
-          gain.connect(this.master);
-          gain.connect(this.reverbInput);
-          osc.start(now);
-          osc.stop(now + 0.32);
-        }
-
-        playDamage(isFatal) {
-          if (!this.unlocked || this.muted || !this.ctx) return;
-          const now = this.ctx.currentTime;
-
-          const osc = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-          osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(isFatal ? 120 : 155, now);
-          osc.frequency.exponentialRampToValueAtTime(34, now + (isFatal ? 0.55 : 0.28));
-
-          const lp = this.ctx.createBiquadFilter();
-          lp.type = 'lowpass';
-          lp.frequency.setValueAtTime(420, now);
-          lp.frequency.exponentialRampToValueAtTime(90, now + 0.3);
-
-          gain.gain.setValueAtTime(0.0001, now);
-          gain.gain.linearRampToValueAtTime(isFatal ? 0.36 : 0.28, now + 0.008);
-          gain.gain.exponentialRampToValueAtTime(0.0001, now + (isFatal ? 0.62 : 0.34));
-
-          osc.connect(lp);
-          lp.connect(gain);
-          gain.connect(this.master);
-          osc.start(now);
-          osc.stop(now + 0.66);
-        }
-
-        playCoralScreech() {
-          if (!this.unlocked || this.muted || !this.ctx) return;
-          const now = this.ctx.currentTime;
-          const osc1 = this.ctx.createOscillator();
-          const osc2 = this.ctx.createOscillator();
-          const bp = this.ctx.createBiquadFilter();
-          const gain = this.ctx.createGain();
-
-          osc1.type = 'triangle';
-          osc2.type = 'sine';
-          osc1.frequency.setValueAtTime(640, now);
-          osc1.frequency.exponentialRampToValueAtTime(1180, now + 0.14);
-          osc1.frequency.exponentialRampToValueAtTime(490, now + 0.52);
-
-          osc2.frequency.setValueAtTime(910, now);
-          osc2.frequency.exponentialRampToValueAtTime(1520, now + 0.18);
-          osc2.frequency.exponentialRampToValueAtTime(620, now + 0.52);
-
-          bp.type = 'bandpass';
-          bp.frequency.value = 980;
-          bp.Q.value = 3.2;
-
-          gain.gain.setValueAtTime(0.0001, now);
-          gain.gain.linearRampToValueAtTime(0.18, now + 0.03);
-          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.56);
-
-          osc1.connect(bp);
-          osc2.connect(bp);
-          bp.connect(gain);
-          gain.connect(this.master);
-          gain.connect(this.reverbInput);
-
-          osc1.start(now);
-          osc2.start(now);
-          osc1.stop(now + 0.6);
-          osc2.stop(now + 0.6);
-        }
-
-        playEmptyClick() {
-          if (!this.unlocked || this.muted || !this.ctx) return;
-          const now = this.ctx.currentTime;
-          const osc = this.ctx.createOscillator();
-          const gain = this.ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(110, now);
-          osc.frequency.exponentialRampToValueAtTime(65, now + 0.08);
-          gain.gain.setValueAtTime(0.09, now);
-          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
-          osc.connect(gain);
-          gain.connect(this.master);
-          osc.start(now);
-          osc.stop(now + 0.1);
-        }
-
-        playUpgrade() {
-          if (!this.unlocked || this.muted || !this.ctx) return;
-          const now = this.ctx.currentTime;
-          const notes = [440, 554.37, 659.25, 880];
-          notes.forEach((freq, idx) => {
-            const t = now + idx * 0.055;
-            const osc = this.ctx.createOscillator();
-            const gain = this.ctx.createGain();
-            osc.type = idx === notes.length - 1 ? 'triangle' : 'sine';
-            osc.frequency.setValueAtTime(freq, t);
-            gain.gain.setValueAtTime(0.0001, t);
-            gain.gain.linearRampToValueAtTime(0.14, t + 0.015);
-            gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
-            osc.connect(gain);
-            gain.connect(this.master);
-            gain.connect(this.reverbInput);
-            osc.start(t);
-            osc.stop(t + 0.38);
-          });
-        }
-      }
+      // Instantiated in Section 5 as SoundEngine.
 
       /* =====================================================================
-         SECTION 3: ZERO-GC OBJECT POOLS (Particles, Floating Text, Pulses)
+         SECTION 3: ZERO-GC OBJECT POOLS (Imported from src/game/entities/pools)
          ===================================================================== */
-      const MAX_PARTICLES = 420;
-      const particlePool = new Array(MAX_PARTICLES);
-      for (let i = 0; i < MAX_PARTICLES; i++) {
-        particlePool[i] = {
-          active: false, x: 0, y: 0, vx: 0, vy: 0,
-          life: 0, maxLife: 1, size: 2,
-          r: 72, g: 240, b: 255, alpha: 1, drag: 0.96
-        };
-      }
-      let particleCursor = 0;
+      const pools = createEntityPools();
+      const particlePool = pools.particles.items;
+      const textPool = pools.texts.items;
+      const pulsePool = pools.pulses.items;
 
       function spawnParticle(x, y, vx, vy, size, life, rgb, drag = 0.95) {
-        const p = particlePool[particleCursor];
-        particleCursor = (particleCursor + 1) % MAX_PARTICLES;
-        p.active = true;
-        p.x = x;
-        p.y = y;
-        p.vx = vx;
-        p.vy = vy;
-        p.size = size;
-        p.life = life;
-        p.maxLife = life;
-        p.r = rgb[0];
-        p.g = rgb[1];
-        p.b = rgb[2];
-        p.alpha = 1;
-        p.drag = drag;
+        return pools.particles.spawn(x, y, vx, vy, size, life, rgb, drag);
       }
-
-      const MAX_TEXTS = 18;
-      const textPool = new Array(MAX_TEXTS);
-      for (let i = 0; i < MAX_TEXTS; i++) {
-        textPool[i] = { active: false, x: 0, y: 0, vy: -32, text: '', life: 0, maxLife: 1, color: '#ffd970' };
-      }
-      let textCursor = 0;
 
       function spawnFloatingText(x, y, text, color) {
-        const t = textPool[textCursor];
-        textCursor = (textCursor + 1) % MAX_TEXTS;
-        t.active = true;
-        t.x = x;
-        t.y = y;
-        t.vy = -44;
-        t.text = text;
-        t.life = 1.05;
-        t.maxLife = 1.05;
-        t.color = color || '#ffd970';
+        return pools.texts.spawn(x, y, text, color);
       }
-
-      const MAX_PULSES = 14;
-      const pulsePool = new Array(MAX_PULSES);
-      for (let i = 0; i < MAX_PULSES; i++) {
-        pulsePool[i] = {
-          active: false, x: 0, y: 0, originYWorld: 0,
-          radius: 0, prevRadius: 0, maxRadius: 300,
-          speed: 300, revealDuration: 2.8,
-          isCharged: false, isCoral: false,
-          r: 72, g: 240, b: 255, seed: 0
-        };
-      }
-      let pulseCursor = 0;
 
       function spawnPulseWave(x, y, maxRadius, speed, revealDuration, isCharged, isCoral, rgb) {
-        const w = pulsePool[pulseCursor];
-        pulseCursor = (pulseCursor + 1) % MAX_PULSES;
-        w.active = true;
-        w.x = x;
-        w.y = y;
-        w.radius = 6;
-        w.prevRadius = 0;
-        w.maxRadius = maxRadius;
-        w.speed = speed;
-        w.revealDuration = revealDuration;
-        w.isCharged = isCharged;
-        w.isCoral = isCoral;
-        w.r = rgb[0];
-        w.g = rgb[1];
-        w.b = rgb[2];
-        w.seed = Math.random() * 100;
-        return w;
+        return pools.pulses.spawn(x, y, maxRadius, speed, revealDuration, isCharged, isCoral, rgb);
       }
 
       /* =====================================================================
@@ -2248,7 +1559,7 @@
       /* =====================================================================
          SECTION 5: GAME STATE & WORLD CONTAINERS
          ===================================================================== */
-      const audio = new AbyssalAudio();
+      const audio = new SoundEngine();
       let viewW = window.innerWidth;
       let viewH = window.innerHeight;
       let dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -2309,18 +1620,12 @@
         trauma: 0,
         titlePulseTimer: 1.1,
 
+        // Session RNG state for deterministic procedural world generation
+        runSeed: 0,
+        worldRng: createSeededRng(0),
+
         // Player creature physics
-        player: {
-          x: 0,
-          y: 0,
-          vx: 0,
-          vy: 0,
-          angle: Math.PI * 0.5,
-          squashX: 1,
-          squashY: 1,
-          trailTimer: 0,
-          hitFlash: 0
-        },
+        player: createPlayerState(0, 0),
 
         // Procedural world entities (screen-relative Y, scrolling upward as player descends)
         slices: [],
@@ -2348,36 +1653,40 @@
         lastHudBlind: false
       };
 
-      // Unified Input Hub
-      const input = {
-        keys: new Set(),
-        pointerActive: false,
-        pointerId: null,
-        pointerX: 0,
-        pointerY: 0,
-        pointerIsTouch: false,
-        pressActive: false,
-        pressStartX: 0,
-        pressStartY: 0,
-        pressMoved: false,
-        pressDuration: 0,
-        spaceHeld: false,
-        spaceDuration: 0,
-        charging: false,
-        chargeRatio: 0
-      };
+      // Unified Input Controller (extracted standalone module)
+      const inputController = new InputController({
+        getMode: () => state.mode,
+        onPulse: (chargeRatio) => emitPlayerPulse(chargeRatio),
+        onChargeChange: (charging, chargeRatio) => audio.updateChargeHum(charging, chargeRatio),
+        onUserGesture: () => audio.init(),
+        onToggleMute: () => {
+          audio.setMuted(!audio.muted);
+          updateMuteIcons();
+        },
+        onTogglePause: () => {
+          if (state.mode === 'playing') pauseGame();
+          else if (state.mode === 'paused') resumeGame();
+        },
+        onRestart: () => startDive(),
+        onStartDive: () => startDive(),
+        onCloseShop: () => closeResearchStation()
+      });
+      const input = inputController.getState();
 
       /* =====================================================================
          SECTION 6: PROCEDURAL WORLD GENERATION
          ===================================================================== */
-      function resetWorld() {
+      function resetWorld(seed = null) {
+        const nextSeed = seed !== null && seed !== undefined ? seed : generateRunSeed();
+        state.worldRng = createSeededRng(nextSeed);
+        state.runSeed = state.worldRng.seed;
+        document.body.dataset.seed = String(state.runSeed);
+
         state.slices.length = 0;
         state.hazards.length = 0;
         state.plankton.length = 0;
         state.currents.length = 0;
-        for (let i = 0; i < MAX_PULSES; i++) pulsePool[i].active = false;
-        for (let i = 0; i < MAX_PARTICLES; i++) particlePool[i].active = false;
-        for (let i = 0; i < MAX_TEXTS; i++) textPool[i].active = false;
+        pools.resetAll();
 
         state.depthMeters = 0;
         state.bonusPoints = 0;
@@ -2430,171 +1739,30 @@
         }
 
         // Seed welcoming opening plankton cluster right ahead on safe path
-        state.plankton.push({
-          x: viewW * 0.5 + (Math.random() - 0.5) * 40,
-          y: viewH * 0.64,
-          phase: Math.random() * 6.28,
-          reveal: 0.75,
-          collected: false
-        });
-        state.plankton.push({
-          x: viewW * 0.5 + (Math.random() - 0.5) * 60,
-          y: viewH * 0.82,
-          phase: Math.random() * 6.28,
-          reveal: 0.55,
-          collected: false
-        });
+        appendOpeningPlankton(state.plankton, viewW, viewH, state.worldRng);
       }
 
       function appendWorldSlice(allowSpawns) {
         const projectedDepth = state.depthMeters + Math.max(0, (state.nextSliceY - state.player.y) / CONFIG.PIXELS_PER_METER);
-        const geom = AbyssalCore.generateTunnelSlice(state.lastCenterX, viewW, projectedDepth, Math.random());
-        state.lastCenterX = geom.centerX;
         state.sliceCounter++;
-
-        const slice = {
-          y: state.nextSliceY,
-          leftX: geom.leftX,
-          rightX: geom.rightX,
-          centerX: geom.centerX,
-          gapWidth: geom.gapWidth,
-          revealLeft: 0,
-          revealRight: 0,
-          revealMaxDur: 2.8,
-          kelpPhase: Math.random() * Math.PI * 2,
-          hasKelp: AbyssalCore.getBiomeIndex(projectedDepth) === 1 && (state.sliceCounter % 2 === 0)
-        };
-        state.slices.push(slice);
+        state.lastCenterX = appendProceduralWorldSlice(
+          state,
+          {
+            lastCenterX: state.lastCenterX,
+            viewW,
+            sliceY: state.nextSliceY,
+            projectedDepth,
+            sliceCounter: state.sliceCounter,
+            allowSpawns
+          },
+          state.worldRng
+        );
         state.nextSliceY += CONFIG.SLICE_HEIGHT;
-
-        if (!allowSpawns) return;
-
-        // Safe grace period in the first ~110m: only friendly plankton & gentle coral
-        const diff = AbyssalCore.getDifficulty(projectedDepth);
-        const biomeIdx = AbyssalCore.getBiomeIndex(projectedDepth);
-
-        // 1. Plankton cluster along or slightly offset from safe path
-        if (state.sliceCounter % 5 === 0 && Math.random() < 0.78) {
-          const offset = (Math.random() - 0.5) * (geom.gapWidth * 0.55);
-          const px = AbyssalCore.clamp(geom.centerX + offset, geom.leftX + 34, geom.rightX - 34);
-          const count = Math.random() < 0.42 ? 2 : 1;
-          for (let c = 0; c < count; c++) {
-            state.plankton.push({
-              x: px + (c === 1 ? (Math.random() - 0.5) * 34 : 0),
-              y: slice.y + c * 26,
-              phase: Math.random() * Math.PI * 2,
-              reveal: 0,
-              collected: false
-            });
-          }
-        }
-
-        // 2. Underwater Current Bands
-        if (projectedDepth > 130 && state.sliceCounter % 11 === 0 && Math.random() < diff.currentChance) {
-          const dir = Math.random() < 0.5 ? -1 : 1;
-          state.currents.push({
-            y: slice.y,
-            height: 76 + Math.random() * 44,
-            forceX: dir * (130 + diff.narrowFactor * 115),
-            reveal: 0,
-            phase: Math.random() * 10
-          });
-        }
-
-        // 3. Sound-Reactive Hazards (never blocking entire safe corridor)
-        if (projectedDepth > 75 && state.sliceCounter % 4 === 0 && Math.random() < diff.hazardDensity * 0.72) {
-          const roll = Math.random();
-          // Weight archetypes by biome so every biome feels fresh
-          let type = 'jellyfish';
-          if (biomeIdx === 0) {
-            type = roll < 0.58 ? 'jellyfish' : (roll < 0.80 ? 'coral' : 'sleeper');
-          } else if (biomeIdx === 1) {
-            type = roll < 0.52 ? 'sleeper' : (roll < 0.80 ? 'jellyfish' : 'coral');
-          } else if (biomeIdx === 2) {
-            type = roll < 0.42 ? 'coral' : (roll < 0.76 ? 'sleeper' : 'jellyfish');
-          } else {
-            type = roll < 0.45 ? 'jellyfish' : (roll < 0.80 ? 'sleeper' : 'coral');
-          }
-
-          if (type === 'coral') {
-            const onLeft = Math.random() < 0.5;
-            state.hazards.push({
-              type: 'coral',
-              x: onLeft ? geom.leftX + 12 : geom.rightX - 12,
-              y: slice.y,
-              side: onLeft ? -1 : 1,
-              radius: 17,
-              reveal: 0,
-              revealDur: 2.8,
-              cooldown: 0,
-              telegraph: 0,
-              triggered: false,
-              phase: Math.random() * 6.28
-            });
-          } else if (type === 'jellyfish') {
-            const sideBias = (Math.random() < 0.5 ? -1 : 1) * (geom.gapWidth * (0.18 + Math.random() * 0.24));
-            const jx = AbyssalCore.clamp(geom.centerX + sideBias, geom.leftX + 36, geom.rightX - 36);
-            state.hazards.push({
-              type: 'jellyfish',
-              x: jx,
-              y: slice.y,
-              vx: 0,
-              vy: 0,
-              radius: 16,
-              reveal: 0,
-              revealDur: 2.8,
-              alert: 0,
-              telegraph: 0,
-              targetX: jx,
-              targetY: slice.y,
-              agitation: 1,
-              phase: Math.random() * 6.28
-            });
-          } else {
-            // Sleeping Fish
-            const sideBias = (Math.random() < 0.5 ? -1 : 1) * (geom.gapWidth * (0.2 + Math.random() * 0.22));
-            const sx = AbyssalCore.clamp(geom.centerX + sideBias, geom.leftX + 38, geom.rightX - 38);
-            state.hazards.push({
-              type: 'sleeper',
-              x: sx,
-              y: slice.y,
-              vx: 0,
-              vy: 0,
-              dashVx: 0,
-              dashVy: 0,
-              angle: Math.random() < 0.5 ? 0 : Math.PI,
-              radius: 15,
-              reveal: 0,
-              revealDur: 2.8,
-              awake: false,
-              dashing: false,
-              telegraph: 0,
-              dashTimer: 0,
-              phase: Math.random() * 6.28
-            });
-          }
-        }
       }
 
       // Sample interpolated tunnel wall boundaries at any screen Y
       function sampleTunnelAtY(y) {
-        const slices = state.slices;
-        if (slices.length < 2) {
-          return { leftX: viewW * 0.2, rightX: viewW * 0.8, centerX: viewW * 0.5 };
-        }
-        const firstY = slices[0].y;
-        const idxFloat = (y - firstY) / CONFIG.SLICE_HEIGHT;
-        const idx = AbyssalCore.clamp(Math.floor(idxFloat), 0, slices.length - 2);
-        const t = AbyssalCore.clamp(idxFloat - idx, 0, 1);
-        // Smoothstep interpolation matches rendered organic walls
-        const st = t * t * (3 - 2 * t);
-        const a = slices[idx];
-        const b = slices[idx + 1];
-        return {
-          leftX: AbyssalCore.lerp(a.leftX, b.leftX, st),
-          rightX: AbyssalCore.lerp(a.rightX, b.rightX, st),
-          centerX: AbyssalCore.lerp(a.centerX, b.centerX, st)
-        };
+        return sampleTunnelSliceAtY(state.slices, y, viewW);
       }
 
       /* =====================================================================
@@ -2878,34 +2046,7 @@
         }
 
         // Handle charge timer (pointer hold or spacebar hold)
-        let holdingForCharge = false;
-        let holdElapsed = 0;
-        if (input.spaceHeld) {
-          input.spaceDuration += dt;
-          holdingForCharge = true;
-          holdElapsed = input.spaceDuration;
-        } else if (input.pressActive) {
-          input.pressDuration += dt;
-          // On touch, allow charging if user held before dragging far, OR already entered charge state
-          if (!input.pointerIsTouch || !input.pressMoved || input.charging) {
-            holdingForCharge = true;
-            holdElapsed = input.pressDuration;
-          }
-        }
-
-        if (holdingForCharge && holdElapsed >= CONFIG.CHARGE_THRESHOLD_SEC && state.energy >= CONFIG.MIN_PULSE_ENERGY) {
-          input.charging = true;
-          input.chargeRatio = AbyssalCore.clamp(
-            (holdElapsed - CONFIG.CHARGE_THRESHOLD_SEC) / (CONFIG.CHARGE_FULL_SEC - CONFIG.CHARGE_THRESHOLD_SEC),
-            0,
-            1
-          );
-          audio.updateChargeHum(true, input.chargeRatio);
-        } else if (!holdingForCharge) {
-          input.charging = false;
-          input.chargeRatio = 0;
-          audio.updateChargeHum(false, 0);
-        }
+        inputController.step(dt, state.energy);
 
         // Scroll speed & depth progression
         const diff = AbyssalCore.getDifficulty(state.depthMeters);
@@ -2938,61 +2079,38 @@
         }
 
         // Player Movement (fluid underwater inertia: keyboard + pointer)
-        let ax = 0;
-        let ay = 0;
-        const kx = (input.keys.has('ArrowRight') || input.keys.has('KeyD') ? 1 : 0) -
-                   (input.keys.has('ArrowLeft') || input.keys.has('KeyA') ? 1 : 0);
-        const ky = (input.keys.has('ArrowDown') || input.keys.has('KeyS') ? 1 : 0) -
-                   (input.keys.has('ArrowUp') || input.keys.has('KeyW') ? 1 : 0);
+        const { kx, ky } = inputController.getKeyboardAxes();
 
-        if (kx !== 0 || ky !== 0) {
-          const mag = Math.hypot(kx, ky);
-          ax += (kx / mag) * 1450;
-          ay += (ky / mag) * 1250;
-        } else if (input.pointerActive) {
-          const targetX = input.pointerX;
-          const targetY = input.pointerIsTouch ? Math.max(48, input.pointerY - 34) : input.pointerY;
-          const dx = targetX - state.player.x;
-          const dy = targetY - state.player.y;
-          // Smooth spring-damper toward pointer
-          ax += AbyssalCore.clamp(dx * 16.5, -1500, 1500);
-          ay += AbyssalCore.clamp(dy * 15.0, -1350, 1350);
-        }
-
-        // Apply underwater current push
+        let currentForceX = 0;
         for (let i = 0; i < state.currents.length; i++) {
           const cur = state.currents[i];
           if (state.player.y >= cur.y && state.player.y <= cur.y + cur.height) {
-            ax += cur.forceX * 3.1;
+            currentForceX += cur.forceX;
           }
         }
 
-        state.player.vx += ax * dt;
-        state.player.vy += ay * dt;
-
-        // Fluid water drag
-        const drag = Math.exp(-5.4 * dt);
-        state.player.vx *= drag;
-        state.player.vy *= drag;
-
-        state.player.x += state.player.vx * dt;
-        state.player.y += state.player.vy * dt;
-
-        // Keep player within safe vertical band & horizontal canvas bounds
-        state.player.x = AbyssalCore.clamp(state.player.x, 18, viewW - 18);
-        state.player.y = AbyssalCore.clamp(state.player.y, viewH * 0.14, viewH * 0.80);
-
-        // Smooth orientation and squash-stretch recovery
-        const speedMag = Math.hypot(state.player.vx, state.player.vy + 110);
-        if (speedMag > 10) {
-          const desiredAng = Math.atan2(state.player.vy + 110, state.player.vx);
-          let deltaAng = desiredAng - state.player.angle;
-          while (deltaAng > Math.PI) deltaAng -= Math.PI * 2;
-          while (deltaAng < -Math.PI) deltaAng += Math.PI * 2;
-          state.player.angle += deltaAng * (1 - Math.exp(-10 * dt));
-        }
-        state.player.squashX = AbyssalCore.lerp(state.player.squashX, 1, 1 - Math.exp(-10 * dt));
-        state.player.squashY = AbyssalCore.lerp(state.player.squashY, 1, 1 - Math.exp(-10 * dt));
+        const moved = stepPlayerMovement(
+          state.player,
+          {
+            kx,
+            ky,
+            pointerActive: input.pointerActive,
+            pointerIsTouch: input.pointerIsTouch,
+            pointerX: input.pointerX,
+            pointerY: input.pointerY,
+            currentForceX,
+            viewW,
+            viewH
+          },
+          dt
+        );
+        state.player.x = moved.x;
+        state.player.y = moved.y;
+        state.player.vx = moved.vx;
+        state.player.vy = moved.vy;
+        state.player.angle = moved.angle;
+        state.player.squashX = moved.squashX;
+        state.player.squashY = moved.squashY;
 
         // Creature luminous trail particles
         state.player.trailTimer -= dt;
@@ -3037,24 +2155,25 @@
 
         // Wall Collision Check
         const tunnelAtPlayer = sampleTunnelAtY(state.player.y);
-        const pad = CONFIG.PLAYER_RADIUS;
-        if (state.player.x - pad < tunnelAtPlayer.leftX) {
-          state.player.x = tunnelAtPlayer.leftX + pad + 4;
+        const wallHit = checkTunnelWallCollision(
+          state.player.x,
+          tunnelAtPlayer.leftX,
+          tunnelAtPlayer.rightX,
+          CONFIG.PLAYER_RADIUS
+        );
+        if (wallHit.hit) {
+          state.player.x = wallHit.clampedX;
           // Illuminate the wall where we bumped so the player sees what hit them
           for (let i = 0; i < state.slices.length; i++) {
             if (Math.abs(state.slices[i].y - state.player.y) < 110) {
-              state.slices[i].revealLeft = Math.max(state.slices[i].revealLeft, 0.85);
+              if (wallHit.side === 'left') {
+                state.slices[i].revealLeft = Math.max(state.slices[i].revealLeft, 0.85);
+              } else {
+                state.slices[i].revealRight = Math.max(state.slices[i].revealRight, 0.85);
+              }
             }
           }
-          hurtPlayer(1, 0);
-        } else if (state.player.x + pad > tunnelAtPlayer.rightX) {
-          state.player.x = tunnelAtPlayer.rightX - pad - 4;
-          for (let i = 0; i < state.slices.length; i++) {
-            if (Math.abs(state.slices[i].y - state.player.y) < 110) {
-              state.slices[i].revealRight = Math.max(state.slices[i].revealRight, 0.85);
-            }
-          }
-          hurtPlayer(-1, 0);
+          hurtPlayer(wallHit.knockX, 0);
         }
 
         // Update Currents
@@ -3204,58 +2323,19 @@
         }
 
         // Update Active Sonar Pulses
-        for (let i = 0; i < MAX_PULSES; i++) {
-          const w = pulsePool[i];
-          if (!w.active) continue;
-          w.prevRadius = w.radius;
-          w.y -= scrollDy * 0.55;
-          w.radius += w.speed * dt;
-          applyPulseToWorld(w);
-          if (w.radius >= w.maxRadius) {
-            w.active = false;
-          }
-        }
+        pools.pulses.update(dt, scrollDy * 0.55, applyPulseToWorld);
 
         updateParticles(dt, scrollDy * 0.35);
         updateHUD();
       }
 
       function updatePulsesOnly(dt) {
-        for (let i = 0; i < MAX_PULSES; i++) {
-          const w = pulsePool[i];
-          if (!w.active) continue;
-          w.prevRadius = w.radius;
-          w.radius += w.speed * dt;
-          if (w.radius >= w.maxRadius) w.active = false;
-        }
+        pools.pulses.update(dt);
       }
 
       function updateParticles(dt, scrollShift) {
-        for (let i = 0; i < MAX_PARTICLES; i++) {
-          const p = particlePool[i];
-          if (!p.active) continue;
-          p.life -= dt;
-          if (p.life <= 0) {
-            p.active = false;
-            continue;
-          }
-          const d = Math.pow(p.drag, dt * 60);
-          p.vx *= d;
-          p.vy *= d;
-          p.x += p.vx * dt;
-          p.y += p.vy * dt - scrollShift;
-          p.alpha = p.life / p.maxLife;
-        }
-        for (let i = 0; i < MAX_TEXTS; i++) {
-          const t = textPool[i];
-          if (!t.active) continue;
-          t.life -= dt;
-          if (t.life <= 0) {
-            t.active = false;
-            continue;
-          }
-          t.y += t.vy * dt;
-        }
+        pools.particles.update(dt, scrollShift);
+        pools.texts.update(dt);
       }
 
       /* =====================================================================
@@ -4043,14 +3123,7 @@
       }
 
       function clearInputs() {
-        input.keys.clear();
-        input.pressActive = false;
-        input.spaceHeld = false;
-        input.spaceDuration = 0;
-        input.pressDuration = 0;
-        input.charging = false;
-        input.chargeRatio = 0;
-        audio.updateChargeHum(false, 0);
+        inputController.reset();
       }
 
       function setMode(nextMode) {
@@ -4058,7 +3131,7 @@
         document.body.dataset.state = nextMode;
       }
 
-      function startDive(fromUserGesture = true) {
+      function startDive(fromUserGesture = true, customSeed = null) {
         if (fromUserGesture) {
           audio.init();
         }
@@ -4066,7 +3139,7 @@
         if (document.activeElement && document.activeElement.blur) {
           document.activeElement.blur();
         }
-        resetWorld();
+        resetWorld(customSeed);
         state.lastHudDepth = -1;
         state.lastHudScore = -1;
         state.lastHudEnergy = -1;
@@ -4204,163 +3277,9 @@
       window.addEventListener('resize', resizeCanvas);
       window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 120));
 
-      // Canvas Pointer Controls (Unified Mouse + Touch)
-      canvas.addEventListener('pointerdown', (e) => {
-        if (state.mode !== 'playing') return;
-        audio.init();
-        const rect = canvas.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
-
-        // Multi-touch support: second finger tap emits instant pulse while dragging!
-        if (input.pressActive && e.pointerType === 'touch' && e.pointerId !== input.pointerId) {
-          emitPlayerPulse(0);
-          return;
-        }
-
-        input.pointerActive = true;
-        input.pointerId = e.pointerId;
-        input.pointerIsTouch = e.pointerType === 'touch';
-        input.pointerX = x;
-        input.pointerY = y;
-        input.pressActive = true;
-        input.pressStartX = x;
-        input.pressStartY = y;
-        input.pressMoved = false;
-        input.pressDuration = 0;
-        input.charging = false;
-        input.chargeRatio = 0;
-      });
-
-      window.addEventListener('pointermove', (e) => {
-        if (state.mode !== 'playing') return;
-        const rect = canvas.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
-
-        if (e.pointerType === 'mouse' || (input.pressActive && e.pointerId === input.pointerId)) {
-          input.pointerActive = true;
-          input.pointerIsTouch = e.pointerType === 'touch';
-          input.pointerX = x;
-          input.pointerY = y;
-
-          if (input.pressActive && !input.pressMoved) {
-            if (Math.hypot(x - input.pressStartX, y - input.pressStartY) > 20) {
-              input.pressMoved = true;
-            }
-          }
-        }
-      });
-
-      function handlePointerRelease(e) {
-        if (!input.pressActive) return;
-        if (e.pointerId !== undefined && input.pointerId !== null && e.pointerId !== input.pointerId) return;
-
-        if (state.mode === 'playing') {
-          if (input.charging) {
-            emitPlayerPulse(input.chargeRatio);
-          } else if (!input.pointerIsTouch) {
-            // Desktop quick click always emits a pulse even if mouse drifted slightly
-            if (input.pressDuration < CONFIG.CHARGE_THRESHOLD_SEC + 0.15) {
-              emitPlayerPulse(0);
-            }
-          } else if (!input.pressMoved && input.pressDuration < 0.34) {
-            // Mobile quick tap emits a pulse
-            emitPlayerPulse(0);
-          }
-        }
-
-        input.pressActive = false;
-        input.pointerId = null;
-        input.pressDuration = 0;
-        input.charging = false;
-        input.chargeRatio = 0;
-        audio.updateChargeHum(false, 0);
-      }
-
-      window.addEventListener('pointerup', handlePointerRelease);
-      window.addEventListener('pointercancel', handlePointerRelease);
-
-      // Keyboard Controls
-      window.addEventListener('keydown', (e) => {
-        const code = e.code;
-        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
-          e.preventDefault();
-        }
-
-        if (code === 'KeyM' && !e.repeat) {
-          audio.init();
-          audio.setMuted(!audio.muted);
-          updateMuteIcons();
-          return;
-        }
-
-        if (code === 'Escape' && !e.repeat && state.mode === 'shop') {
-          closeResearchStation();
-          return;
-        }
-
-        if ((code === 'Escape' || code === 'KeyP') && !e.repeat) {
-          if (state.mode === 'playing') pauseGame();
-          else if (state.mode === 'paused') resumeGame();
-          return;
-        }
-
-        if (code === 'KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
-          if (state.mode === 'playing' || state.mode === 'paused') {
-            e.preventDefault();
-            startDive();
-            return;
-          }
-        }
-
-        if ((code === 'Space' || code === 'Enter') && !e.repeat) {
-          if (state.mode === 'title' || state.mode === 'gameover') {
-            startDive();
-            return;
-          }
-        }
-
-        if (state.mode !== 'playing') return;
-
-        if (code === 'Space' && !e.repeat) {
-          audio.init();
-          input.spaceHeld = true;
-          input.spaceDuration = 0;
-          input.charging = false;
-          input.chargeRatio = 0;
-          return;
-        }
-
-        input.keys.add(code);
-        // Typing a movement key disengages passive mouse cursor override until mouse moves again
-        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(code)) {
-          input.pointerActive = false;
-        }
-      });
-
-      window.addEventListener('keyup', (e) => {
-        const code = e.code;
-        input.keys.delete(code);
-        if (code === 'Space' && input.spaceHeld) {
-          const wasCharging = input.charging;
-          const ratio = input.chargeRatio;
-          input.spaceHeld = false;
-          input.spaceDuration = 0;
-          input.charging = false;
-          input.chargeRatio = 0;
-          audio.updateChargeHum(false, 0);
-          if (state.mode === 'playing') {
-            emitPlayerPulse(wasCharging ? ratio : 0);
-          }
-        }
-      });
-
-      // Hygiene: clear held keys on focus loss (never auto-pause on blur)
-      window.addEventListener('blur', clearInputs);
-      document.addEventListener('visibilitychange', () => {
-        if (document.hidden) clearInputs();
-      });
+      // Attach Unified Input Controller & Audio Lifecycle Listeners
+      attachInputListeners(inputController, canvas, window, document);
+      attachAudioLifecycleListeners(audio, document);
 
       // UI Button Bindings
       dom.btnStart.addEventListener('click', (e) => {
