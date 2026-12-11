@@ -66,7 +66,11 @@ export interface AudioStorageLike {
 export interface SoundEngineOptions {
   /** Optional AudioContext factory for testing or custom host environments. */
   createAudioContext?: () => AudioContextLike | null;
-  /** Optional storage adapter for mute preference persistence. */
+  /** Optional initial mute preference injected from an authoritative profile store. */
+  initialMuted?: boolean;
+  /** Optional callback invoked whenever mute preference changes. */
+  onMuteChange?: (muted: boolean) => void;
+  /** Optional legacy storage adapter used only when onMuteChange/initialMuted are not provided. */
   storage?: AudioStorageLike | null;
   /** Optional RNG source for subtle pitch jitter on sonar pings and plankton chimes. */
   random?: () => number;
@@ -153,6 +157,7 @@ function swallowPromise(result: Promise<void> | void | undefined): void {
 export class SoundEngine {
   private readonly createAudioContext: () => AudioContextLike | null;
   private readonly storage: AudioStorageLike | null;
+  private readonly onMuteChange?: (muted: boolean) => void;
   private readonly random: () => number;
 
   private ctx: AudioContextLike | null = null;
@@ -187,11 +192,17 @@ export class SoundEngine {
 
   constructor(options: SoundEngineOptions = {}) {
     this.createAudioContext = options.createAudioContext ?? createDefaultAudioContext;
-    this.storage = options.storage === undefined ? resolveDefaultStorage() : options.storage;
+    this.onMuteChange = options.onMuteChange;
+    this.storage =
+      options.storage === undefined
+        ? (options.onMuteChange || options.initialMuted !== undefined ? null : resolveDefaultStorage())
+        : options.storage;
     this.random = options.random ?? Math.random;
     this._volume = clampVolume(options.volume ?? DEFAULT_MASTER_VOLUME);
 
-    if (this.storage) {
+    if (options.initialMuted !== undefined) {
+      this._muted = !!options.initialMuted;
+    } else if (this.storage) {
       try {
         this._muted = this.storage.getItem(AUDIO_STORAGE_KEY) === '1';
       } catch {
@@ -457,7 +468,13 @@ export class SoundEngine {
 
   setMuted(muted: boolean): void {
     this._muted = !!muted;
-    if (this.storage) {
+    if (this.onMuteChange) {
+      try {
+        this.onMuteChange(this._muted);
+      } catch {
+        // Ignore persistence callback errors so audio state stays responsive.
+      }
+    } else if (this.storage) {
       try {
         this.storage.setItem(AUDIO_STORAGE_KEY, this._muted ? '1' : '0');
       } catch {

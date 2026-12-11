@@ -4,11 +4,28 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AmphiberCore as core } from './core';
 
-test('entry HTML has zero external CDN library dependencies and imports extracted core module', () => {
+test('entry HTML has zero external CDN library dependencies and boots React + extracted core module', () => {
   const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
-  assert.equal(/<script[^>]+src=/i.test(html), false, 'Should not load external script tags');
+  const runtimeSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/game/runtime/legacyRuntime.js'),
+    'utf8'
+  );
+  assert.equal(
+    /<script[^>]+src=["'](?:https?:)?\/\//i.test(html),
+    false,
+    'Should not load external CDN script tags'
+  );
   assert.equal(/<link[^>]+href=/i.test(html), false, 'Should not load external stylesheet/font links');
-  assert.equal(html.includes('./src/game/core/index.ts'), true, 'Entry HTML must import extracted TypeScript core');
+  assert.equal(
+    html.includes('src="/src/main.tsx"'),
+    true,
+    'Entry HTML must load React entry point /src/main.tsx'
+  );
+  assert.equal(
+    runtimeSrc.includes('../core/index'),
+    true,
+    'Extracted gameplay runtime must import extracted TypeScript core'
+  );
   assert.equal(html.includes('ABYSSAL_CORE_START'), false, 'Inline core duplication must be removed');
 });
 

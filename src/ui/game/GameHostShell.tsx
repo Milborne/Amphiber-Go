@@ -1,0 +1,302 @@
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { createGameHost, type GameHost, type GameHostOptions } from '../../game/runtime/gameHost';
+import {
+  DEFAULT_LOCALE,
+  type HudSnapshot,
+  type LocaleCode
+} from '../../game/runtime/contracts';
+import { BIOMES, CONFIG, type UpgradeId } from '../../game/core/index';
+import { BiomeToast } from '../components/BiomeToast';
+import { GameplayHud } from '../screens/GameplayHud';
+import { TitleScreen } from '../screens/TitleScreen';
+import { PauseModal } from '../screens/PauseModal';
+import { GameOverModal } from '../screens/GameOverModal';
+import { ResearchStationModal } from '../screens/ResearchStationModal';
+
+export interface GameHostShellProps {
+  /**
+   * Optional runtime overrides (primarily for testing or custom host injection).
+   * Stored in a ref so parent rerenders never restart the gameplay runtime.
+   */
+  readonly hostOptions?: GameHostOptions;
+  /**
+   * Localization architecture hook prepared for Spanish-first ('es') UI and
+   * future English ('en') support. Copy localization is deferred to a later phase.
+   */
+  readonly locale?: LocaleCode;
+  /**
+   * Optional callback invoked once the GameHost instance is mounted.
+   */
+  readonly onHostReady?: (host: GameHost) => void;
+}
+
+const INITIAL_HUD_SNAPSHOT: HudSnapshot = {
+  mode: 'title',
+  depth: 0,
+  biomeId: BIOMES[0].id,
+  biomeName: BIOMES[0].name,
+  biomeIndex: 0,
+  score: 0,
+  energy: CONFIG.MAX_ENERGY,
+  energyGhost: CONFIG.MAX_ENERGY,
+  maxEnergy: CONFIG.MAX_ENERGY,
+  isBlind: false,
+  isCharging: false,
+  chargeRatio: 0,
+  lives: CONFIG.MAX_LIVES,
+  maxLives: CONFIG.MAX_LIVES,
+  planktonCount: 0,
+  planktonBank: 0,
+  stealthStreak: 1,
+  bestDepth: 0,
+  muted: false,
+  upgrades: { sonar: 0, regen: 0, armor: 0 },
+  tutorialVisible: false,
+  biomeToast: {
+    visible: false,
+    depthLabel: '500 METERS',
+    biomeName: BIOMES[1].name
+  },
+  shopReturnMode: 'title',
+  hasAffordableUpgrade: false,
+  lastRun: null
+};
+
+/**
+ * Isolated memoized Canvas surface that never rerenders when React UI snapshots update.
+ */
+const GameCanvasSurface = memo(function GameCanvasSurface() {
+  return (
+    <canvas
+      id="game-canvas"
+      data-testid="game-canvas"
+      aria-label="AMPHIBER-GO game viewport"
+    />
+  );
+});
+
+interface GameUiOverlayProps {
+  readonly hostRef: { current: GameHost | null };
+  readonly activeHost: GameHost | null;
+}
+
+/**
+ * React UI Boundary consuming throttled `HudSnapshot` updates and discrete
+ * `GameEngineEvent` transitions from `GameHost`.
+ *
+ * Guarantees:
+ * - Never updates at 60 FPS (throttled in GameEngine, typically <= 10 Hz during gameplay).
+ * - Never owns or duplicates gameplay simulation state.
+ * - Isolated from `<GameCanvasSurface />` so HUD updates never touch the Canvas element.
+ */
+const GameUiOverlay = memo(function GameUiOverlay({
+  hostRef,
+  activeHost
+}: GameUiOverlayProps) {
+  const [snapshot, setSnapshot] = useState<HudSnapshot>(INITIAL_HUD_SNAPSHOT);
+  const [flashingLifeIndex, setFlashingLifeIndex] = useState<number | null>(null);
+  const [flashingUpgrade, setFlashingUpgrade] = useState<UpgradeId | null>(null);
+
+  const lifeFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const upgradeFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!activeHost) return;
+
+    const unsubSnapshot = activeHost.subscribeSnapshot((next) => {
+      setSnapshot(next);
+    });
+
+    const unsubEvents = activeHost.subscribeEvents((event) => {
+      if (event.type === 'damage') {
+        setFlashingLifeIndex(event.lostLifeIndex);
+        if (lifeFlashTimerRef.current) clearTimeout(lifeFlashTimerRef.current);
+        lifeFlashTimerRef.current = setTimeout(() => {
+          lifeFlashTimerRef.current = null;
+          setFlashingLifeIndex(null);
+        }, 420);
+      } else if (event.type === 'upgradePurchased') {
+        setFlashingUpgrade(event.upgradeId);
+        if (upgradeFlashTimerRef.current) clearTimeout(upgradeFlashTimerRef.current);
+        upgradeFlashTimerRef.current = setTimeout(() => {
+          upgradeFlashTimerRef.current = null;
+          setFlashingUpgrade(null);
+        }, 340);
+      } else if (event.type === 'modeChange' && event.mode === 'title') {
+        if (lifeFlashTimerRef.current) {
+          clearTimeout(lifeFlashTimerRef.current);
+          lifeFlashTimerRef.current = null;
+        }
+        setFlashingLifeIndex(null);
+      }
+    });
+
+    return () => {
+      unsubSnapshot();
+      unsubEvents();
+      if (lifeFlashTimerRef.current) {
+        clearTimeout(lifeFlashTimerRef.current);
+        lifeFlashTimerRef.current = null;
+      }
+      if (upgradeFlashTimerRef.current) {
+        clearTimeout(upgradeFlashTimerRef.current);
+        upgradeFlashTimerRef.current = null;
+      }
+      setFlashingLifeIndex(null);
+      setFlashingUpgrade(null);
+    };
+  }, [activeHost]);
+
+  const handleStartDive = useCallback(() => {
+    hostRef.current?.startDive(true);
+  }, [hostRef]);
+
+  const handlePause = useCallback(() => {
+    hostRef.current?.pauseGame();
+  }, [hostRef]);
+
+  const handleResume = useCallback(() => {
+    hostRef.current?.resumeGame();
+  }, [hostRef]);
+
+  const handleReturnToTitle = useCallback(() => {
+    hostRef.current?.returnToTitle();
+  }, [hostRef]);
+
+  const handleOpenShopFromTitle = useCallback(() => {
+    hostRef.current?.openResearchStation('title');
+  }, [hostRef]);
+
+  const handleOpenShopFromGameOver = useCallback(() => {
+    hostRef.current?.openResearchStation('gameover');
+  }, [hostRef]);
+
+  const handleCloseShop = useCallback(() => {
+    hostRef.current?.closeResearchStation();
+  }, [hostRef]);
+
+  const handleBuyUpgrade = useCallback(
+    (upgradeId: UpgradeId) => {
+      hostRef.current?.buyUpgrade(upgradeId);
+    },
+    [hostRef]
+  );
+
+  const handleToggleMute = useCallback(() => {
+    hostRef.current?.toggleMute(true);
+  }, [hostRef]);
+
+  return (
+    <>
+      <BiomeToast
+        visible={snapshot.biomeToast.visible}
+        depthLabel={snapshot.biomeToast.depthLabel}
+        biomeName={snapshot.biomeToast.biomeName}
+      />
+      <GameplayHud
+        depth={snapshot.depth}
+        biomeName={snapshot.biomeName}
+        score={snapshot.score}
+        stealthStreak={snapshot.stealthStreak}
+        bestDepth={snapshot.bestDepth}
+        lives={snapshot.lives}
+        maxLives={snapshot.maxLives}
+        energy={snapshot.energy}
+        energyGhost={snapshot.energyGhost}
+        isBlind={snapshot.isBlind}
+        isCharging={snapshot.isCharging}
+        chargeRatio={snapshot.chargeRatio}
+        tutorialVisible={snapshot.tutorialVisible}
+        muted={snapshot.muted}
+        flashingLifeIndex={flashingLifeIndex}
+        onToggleMute={handleToggleMute}
+        onPause={handlePause}
+        onReturnToTitle={handleReturnToTitle}
+      />
+      <TitleScreen
+        bestDepth={snapshot.bestDepth}
+        planktonBank={snapshot.planktonBank}
+        hasAffordableUpgrade={snapshot.hasAffordableUpgrade}
+        muted={snapshot.muted}
+        onStartDive={handleStartDive}
+        onOpenShop={handleOpenShopFromTitle}
+        onToggleMute={handleToggleMute}
+      />
+      <PauseModal
+        biomeName={snapshot.biomeName}
+        depth={snapshot.depth}
+        onResume={handleResume}
+        onRestart={handleStartDive}
+        onReturnToTitle={handleReturnToTitle}
+      />
+      <GameOverModal
+        mode={snapshot.mode}
+        lastRun={snapshot.lastRun}
+        bestDepth={snapshot.bestDepth}
+        planktonBank={snapshot.planktonBank}
+        hasAffordableUpgrade={snapshot.hasAffordableUpgrade}
+        onRestart={handleStartDive}
+        onOpenShop={handleOpenShopFromGameOver}
+        onReturnToTitle={handleReturnToTitle}
+      />
+      <ResearchStationModal
+        planktonBank={snapshot.planktonBank}
+        upgrades={snapshot.upgrades}
+        shopReturnMode={snapshot.shopReturnMode}
+        flashingUpgrade={flashingUpgrade}
+        onBuyUpgrade={handleBuyUpgrade}
+        onClose={handleCloseShop}
+        onDiveNow={handleStartDive}
+      />
+    </>
+  );
+});
+
+/**
+ * React Game Host Shell (Phase 0.3B Boundary).
+ *
+ * Architectural notes:
+ * - Owns `<GameCanvasSurface />` in a memoized sibling that never rerenders on HUD updates.
+ * - Mounts `GameHost` strictly once inside `useEffect(..., [])` with `uiMode: 'react'`,
+ *   so Canvas rendering and simulation remain independent from React while React drives
+ *   HUD, Title, Pause, Game Over, Research Station, and Biome Toast from throttled snapshots.
+ * - Safe under React 19 StrictMode: mount -> dispose -> remount tears down RAF, listeners,
+ *   Web Audio, CanvasRenderer, and SaveManager deterministically without losing progress.
+ */
+export function GameHostShell({
+  hostOptions,
+  locale = DEFAULT_LOCALE,
+  onHostReady
+}: GameHostShellProps) {
+  const hostRef = useRef<GameHost | null>(null);
+  const optionsRef = useRef<GameHostOptions | undefined>(hostOptions);
+  const onHostReadyRef = useRef(onHostReady);
+  const [activeHost, setActiveHost] = useState<GameHost | null>(null);
+
+  optionsRef.current = hostOptions;
+  onHostReadyRef.current = onHostReady;
+
+  useEffect(() => {
+    const host = createGameHost({
+      uiMode: 'react',
+      ...optionsRef.current
+    });
+    hostRef.current = host;
+    host.mount();
+    setActiveHost(host);
+    onHostReadyRef.current?.(host);
+
+    return () => {
+      host.dispose();
+      hostRef.current = null;
+      setActiveHost(null);
+    };
+  }, []);
+
+  return (
+    <main data-game-host="amphiber-go" data-locale-ready={locale}>
+      <GameCanvasSurface />
+      <GameUiOverlay hostRef={hostRef} activeHost={activeHost} />
+    </main>
+  );
+}

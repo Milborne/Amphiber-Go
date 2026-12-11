@@ -1,8 +1,5 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
+import { GameHostShell } from './ui/game/GameHostShell';
 
 export default function App() {
-  return <div></div>;
+  return <GameHostShell />;
 }
