@@ -370,6 +370,7 @@ export class GameEngine {
   private shopReturnMode: 'title' | 'gameover' = 'title';
   /** While true (e.g. a rewarded ad is loading) no dive can start and the menus cannot be left. */
   private actionLock = false;
+  private titleShowcaseY = 0.2;
   private lastRunSummary: RunSummarySnapshot | null = null;
 
   private viewW = 1280;
@@ -805,7 +806,7 @@ export class GameEngine {
 
     if (this.state.mode === 'title') {
       this.state.player.x = this.viewW * 0.5;
-      this.state.player.y = this.viewH * 0.2;
+      this.state.player.y = this.viewH * this.titleShowcaseY;
     } else {
       this.state.player.x = AmphiberCore.clamp(this.state.player.x, 24, this.viewW - 24);
       this.state.player.y = AmphiberCore.clamp(
@@ -853,6 +854,14 @@ export class GameEngine {
     this.audio.setMuted(muted);
     this.publishSnapshot(true);
     return this.audio.muted;
+  }
+
+  /**
+   * Vertical slot (0..1 of the screen) where the title screen's ambient Amphi swims, chosen by
+   * the menu layout so it never covers the logo or buttons. Values > 1 park it off-screen.
+   */
+  setTitleShowcaseY(ratio: number): void {
+    if (Number.isFinite(ratio)) this.titleShowcaseY = Math.max(0.05, Math.min(1.3, ratio));
   }
 
   /** Camera scale used by the host: the canvas shows (CSS size ÷ zoom) logical pixels. */
@@ -1197,7 +1206,7 @@ export class GameEngine {
     // Title screen ambient showcase (creature gently swimming above the title lockup)
     if (state.mode === 'title') {
       const targetX = this.viewW * 0.5 + Math.sin(state.time * 0.85) * Math.min(95, this.viewW * 0.14);
-      const targetY = this.viewH * 0.2 + Math.cos(state.time * 1.2) * 14;
+      const targetY = this.viewH * this.titleShowcaseY + Math.cos(state.time * 1.2) * 14;
       state.player.x = AmphiberCore.lerp(state.player.x, targetX, 1 - Math.exp(-3 * dt));
       state.player.y = AmphiberCore.lerp(state.player.y, targetY, 1 - Math.exp(-3 * dt));
       state.player.angle = Math.PI * 0.5 - Math.cos(state.time * 0.85) * 0.38;

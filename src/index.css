@@ -1495,3 +1495,99 @@ body[data-state="playing"] .control-zone.show-pad .control-pad-hint { animation:
   /* The tutorial banner already explains swiping: no second, overlapping hint on phones */
   .control-pad-hint { visibility: hidden; }
 }
+
+/* ---- P2: fixed main menu — only the middle part may scroll ---- */
+html, body { overscroll-behavior: none; }
+#screen-title {
+  height: 100dvh; overflow: hidden; justify-content: flex-start; gap: 8px;
+  padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right));
+  padding-top: max(14px, env(safe-area-inset-top)); padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+#screen-title > .title-top-bar, #screen-title > .menu-nav, #screen-title > .control-hint { flex: none; }
+#screen-title .title-top-bar { gap: 8px; min-width: 0; }
+#screen-title .title-best-record {
+  flex: 1; min-width: 0; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.title-scroll {
+  flex: 1 1 auto; min-height: 0; width: 100%; overflow-y: auto; overflow-x: hidden;
+  overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch;
+  display: flex; flex-direction: column; align-items: center;
+  scrollbar-width: none;
+}
+.title-scroll::-webkit-scrollbar { display: none; }
+.title-scroll > .title-hero { margin: auto 0; padding: 4px 0 8px; }
+#screen-title > .menu-nav { margin-top: 0; }
+/* Compact pickers: single horizontally scrollable rows instead of wrapping blocks */
+.mode-picker, .evo-picker {
+  flex-wrap: nowrap; overflow-x: auto; max-width: 100%; justify-content: flex-start;
+  touch-action: pan-x; overscroll-behavior-x: contain; scrollbar-width: none; padding: 2px 4px 4px;
+}
+.mode-picker::-webkit-scrollbar, .evo-picker::-webkit-scrollbar { display: none; }
+.mode-picker > *, .evo-picker > * { flex: none; }
+.mode-picker > :first-child, .evo-picker > :first-child { margin-left: auto; }
+.mode-picker > :last-child, .evo-picker > :last-child { margin-right: auto; }
+.evo-card { width: 100px; }
+/* The keyboard hint is for desktop only */
+@media (pointer: coarse), (max-width: 560px) {
+  #screen-title > .control-hint { display: none; }
+}
+@media (max-height: 760px) {
+  #screen-title .title-emblem { width: min(250px, 62vw); }
+  .title-tagline { display: none; }
+  #screen-title .title-hero { gap: 9px; }
+  .evo-card { padding: 6px 5px; }
+}
+
+/* ---- P2: sheets keep their header and tabs fixed; only the list scrolls ---- */
+.sheet { max-height: min(88dvh, 900px); overflow: hidden; }
+.sheet-head { flex: none; }
+.sheet-body { flex: 1 1 auto; min-height: 0; overscroll-behavior: contain; touch-action: pan-y; }
+.sheet-body > .tabs:first-child {
+  position: sticky; top: -4px; z-index: 2; margin: 0 -18px 10px; padding: 8px 18px;
+  background: linear-gradient(180deg, rgba(8, 26, 44, 1) 80%, rgba(8, 26, 44, 0));
+  touch-action: pan-x; scrollbar-width: none;
+}
+.sheet-body > .tabs:first-child::-webkit-scrollbar { display: none; }
+
+/* ---- P2/P6: results & pause never clip their title; the card scrolls, actions stay visible ---- */
+#screen-gameover, #screen-pause {
+  justify-content: safe center; overflow: hidden;
+  padding-top: max(12px, env(safe-area-inset-top)); padding-bottom: max(12px, env(safe-area-inset-bottom));
+  padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right));
+}
+#screen-gameover .modal-card, #screen-pause .modal-card {
+  max-height: 100%; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y;
+  scrollbar-width: thin; flex-shrink: 1; min-height: 0;
+}
+#screen-gameover .modal-title { font-size: clamp(1.15rem, 5.4vw, 1.55rem); line-height: 1.2; }
+#screen-gameover .modal-actions {
+  position: sticky; bottom: -26px; z-index: 2; padding: 10px 0 4px; margin-bottom: -4px;
+  background: linear-gradient(180deg, rgba(5, 18, 30, 0), var(--surface-panel) 22%);
+}
+@media (max-height: 760px) {
+  #screen-gameover .modal-card { gap: 12px; padding-top: 18px; }
+  #screen-gameover .end-depth-num { font-size: clamp(2.6rem, 14vw, 3.6rem); }
+}
+
+/* ---- P6: in-run notices are compact and never sit over the middle of the playfield ---- */
+@media (pointer: coarse), (max-width: 760px) {
+  .flow-banner { top: calc(env(safe-area-inset-top) + 15%); padding: 6px 12px; gap: 8px; max-width: 86vw; background: rgba(4, 18, 32, 0.5); }
+  .flow-banner.event { gap: 0; }
+  .flow-title { font-size: 0.8rem; letter-spacing: 0.04em; white-space: nowrap; }
+  .flow-dir { font-size: 0.72rem; }
+  .flow-arrow { width: 28px; height: 28px; }
+  /* Event notices (creature zone, surge…) fade out instead of staying on screen */
+  .flow-banner.event { animation: flow-pop 380ms cubic-bezier(0.16, 1, 0.3, 1), notice-out 3.2s ease forwards; }
+  .run-toast { bottom: calc(env(safe-area-inset-bottom) + 200px); padding: 5px 11px; background: rgba(4, 14, 26, 0.55); animation-duration: 2.2s; }
+  .rt-title { font-size: 12.5px; }
+  .rt-sub { font-size: 10.5px; }
+}
+@keyframes notice-out { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+#screen-gameover .modal-actions { background: linear-gradient(180deg, rgba(6, 20, 34, 0), rgb(6, 20, 34) 18px); }
+@media (max-height: 700px) {
+  #screen-gameover .modal-card { gap: 9px; padding: 14px 16px 18px; }
+  #screen-gameover .stat-grid { padding: 6px 0; }
+  #screen-gameover .rewards { margin: 2px 0; padding: 7px; gap: 3px; }
+  #screen-gameover .modal-actions { gap: 7px; }
+  #screen-gameover .modal-actions .cta-primary, #screen-gameover .modal-actions .cta-secondary, #screen-gameover .modal-actions .cta-station { min-height: 42px; padding-top: 9px; padding-bottom: 9px; }
+}

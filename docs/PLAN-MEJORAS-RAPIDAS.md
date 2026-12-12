@@ -1,7 +1,7 @@
 # Plan de mejoras rápidas — Amphiber: Echo del Abismo
 
 Basado en las pruebas del APK (`apk-prueba`) y las 4 capturas enviadas.
-Estado: **pendiente de aprobación**. Nada de esto está implementado todavía.
+Estado: **implementado**. Por decisión del desarrollador, los botones de habilidad y sonar se mantienen en su posición actual (punto 5): se implementó el eco cargado con enganche y se eliminaron los solapamientos sin moverlos.
 
 Orden de ejecución propuesto (de mayor a menor impacto en la jugabilidad):
 7 → 3 → 4 → 5 → 1 → 2 → 6. Al final se regenera el APK de prueba.

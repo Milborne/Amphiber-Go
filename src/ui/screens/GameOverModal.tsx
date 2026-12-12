@@ -22,6 +22,11 @@ export interface GameOverModalProps {
   readonly biomeLabel?: string;
 }
 
+/** Touch devices get hints without keyboard keys. */
+function isCoarsePointer(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+}
+
 export const GameOverModal = memo(function GameOverModal({
   mode = 'title',
   lastRun = null,
@@ -148,7 +153,7 @@ export const GameOverModal = memo(function GameOverModal({
                 ))}
               </ul>
             )}
-            {rewards.missionsCompleted.length > 0 && <p className="reward-note">{t('end.missions', { n: rewards.missionsCompleted.length })}</p>}
+            {rewards.missionsCompleted.length > 0 && <p className="reward-note">{t(rewards.missionsCompleted.length === 1 ? 'end.missions.one' : 'end.missions', { n: rewards.missionsCompleted.length })}</p>}
             {rewards.evolutionsUnlocked.map((e) => (
               <p key={e} className="reward-note gold">{t('end.evolution', { name: t(`evo.${e}.name`) })}</p>
             ))}
@@ -202,7 +207,7 @@ export const GameOverModal = memo(function GameOverModal({
             {t('end.menu')}
           </button>
           <span className="tap-restart-hint">
-            {t('end.hint')}
+            {t(isCoarsePointer() ? 'end.hint.touch' : 'end.hint')}
           </span>
         </div>
       </div>

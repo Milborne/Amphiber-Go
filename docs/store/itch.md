@@ -4,6 +4,9 @@
 **Short description / tagline:** A tiny axolotl, a dark ocean and a sonar. How deep can you go?
 **Classification:** Game · **Kind:** HTML · **Pricing:** No payments → *Donate* (voluntary contributions)
 **Embed:** 480 × 800, *Mobile friendly*, *Fullscreen button*, *Automatically start on page load* off
+
+> El juego pide pantalla completa al pulsar **Jugar** (se puede desactivar en Ajustes). Para que el navegador lo permita dentro del iframe de itch.io, la opción *Fullscreen button* debe estar activada (itch añade entonces `allowfullscreen`).
+
 **Genre:** Action · **Tags:** arcade, roguelite, axolotl, underwater, sonar, one-button, mobile, offline
 **Cover:** `store/cover.png` (630×500) · **Screenshots:** `store/screenshots/en-*.png`
 

@@ -26,6 +26,7 @@ import { useMeta } from '../menu/useMeta';
 import { useMonetization } from '../menu/useMonetization';
 import { PrivacyDialog } from '../menu/PrivacyDialog';
 import { AdLoadingOverlay } from '../components/AdLoadingOverlay';
+import { enterFullscreen } from '../../platform/fullscreen';
 import type { EvolutionId, GameModeId } from '../../game/meta/metaStore';
 
 export interface GameHostShellProps {
@@ -133,6 +134,9 @@ const GameUiOverlay = memo(function GameUiOverlay({
   }, [activeHost]);
 
   const handleStartDive = useCallback(() => {
+    const engine = hostRef.current?.getEngine();
+    if (engine?.isActionLocked()) return;
+    if (engine?.getMetaStore()?.get().settings.fullscreen) enterFullscreen();
     hostRef.current?.startDive(true);
   }, [hostRef]);
 
@@ -205,6 +209,7 @@ const GameUiOverlay = memo(function GameUiOverlay({
     hostRef.current?.getEngine()?.selectEvolution(id);
   }, [hostRef]);
   const handleClosePanel = useCallback(() => setPanel(null), []);
+  const handleShowcaseSlot = useCallback((y: number) => hostRef.current?.getEngine()?.setTitleShowcaseY(y), [hostRef]);
   const handleOpenSettingsFromPause = useCallback(() => setPanel('settings'), []);
   const money = useMonetization(engine);
   const [privacyOpen, setPrivacyOpen] = useState(false);
@@ -282,6 +287,7 @@ const GameUiOverlay = memo(function GameUiOverlay({
         onSelectMode={handleSelectMode}
         onSelectEvolution={handleSelectEvolution}
         onOpenPanel={setPanel}
+        onShowcaseSlot={handleShowcaseSlot}
       />
       <PauseModal
         onSettings={handleOpenSettingsFromPause}

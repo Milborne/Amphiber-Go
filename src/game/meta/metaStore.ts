@@ -33,6 +33,8 @@ export interface MetaSettings {
   showControlZone: boolean;
   reducedFlashes: boolean;
   screenShake: boolean;
+  /** Web / itch.io: request browser full screen when a dive starts (Android is always immersive). */
+  fullscreen: boolean;
 }
 
 export interface MissionProgress {
@@ -119,7 +121,8 @@ export const DEFAULT_SETTINGS: Readonly<MetaSettings> = Object.freeze({
   quality: 'auto',
   showControlZone: true,
   reducedFlashes: false,
-  screenShake: true
+  screenShake: true,
+  fullscreen: true
 });
 
 export const SETTING_LIMITS = Object.freeze({
@@ -279,7 +282,8 @@ export function normalizeMetaProfile(raw: unknown, now = Date.now()): MetaProfil
     quality: pick(s.quality, ['auto', 'high', 'low'] as const, DEFAULT_SETTINGS.quality),
     showControlZone: bool(s.showControlZone, DEFAULT_SETTINGS.showControlZone),
     reducedFlashes: bool(s.reducedFlashes, DEFAULT_SETTINGS.reducedFlashes),
-    screenShake: bool(s.screenShake, DEFAULT_SETTINGS.screenShake)
+    screenShake: bool(s.screenShake, DEFAULT_SETTINGS.screenShake),
+    fullscreen: bool(s.fullscreen, DEFAULT_SETTINGS.fullscreen)
   };
   const acc = obj(src.account);
   base.account = { xp: int(acc.xp), pearls: int(acc.pearls) };

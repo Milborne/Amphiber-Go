@@ -1,4 +1,4 @@
-import { memo, type MouseEvent } from 'react';
+import { memo, useLayoutEffect, useRef, type MouseEvent } from 'react';
 import { MuteIconButton } from '../components/MuteIconButton';
 import type { EvolutionId, GameModeId, MetaProfile } from '../../game/meta/metaStore';
 import { EVOLUTIONS, EVOLUTION_ORDER } from '../../game/content/evolutions';
@@ -20,6 +20,8 @@ export interface TitleScreenProps {
   readonly onSelectMode?: (mode: GameModeId) => void;
   readonly onSelectEvolution?: (id: EvolutionId) => void;
   readonly onOpenPanel?: (panel: PanelId) => void;
+  /** Reports where the decorative canvas Amphi fits (fraction of screen height, > 1 = no room). */
+  readonly onShowcaseSlot?: (yRatio: number) => void;
 }
 
 const NAV: readonly { id: PanelId; icon: string }[] = [
@@ -47,8 +49,26 @@ export const TitleScreen = memo(function TitleScreen({
   onContinue,
   onSelectMode,
   onSelectEvolution,
-  onOpenPanel
+  onOpenPanel,
+  onShowcaseSlot
 }: TitleScreenProps) {
+  const ctaRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!onShowcaseSlot) return;
+    const measure = () => {
+      const cta = ctaRef.current?.getBoundingClientRect();
+      const nav = navRef.current?.getBoundingClientRect();
+      const h = window.innerHeight || 1;
+      if (!cta || !nav || cta.height === 0) return;
+      const gap = nav.top - cta.bottom;
+      // Swim in the free band between the buttons and the bottom menu, if it is tall enough
+      onShowcaseSlot(gap >= 84 ? (cta.bottom + gap / 2) / h : 1.2);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  });
   const t = useT();
   const handleStartClick = (e: MouseEvent<HTMLButtonElement>): void => {
     e.currentTarget.blur();
@@ -96,155 +116,157 @@ export const TitleScreen = memo(function TitleScreen({
         <MuteIconButton id="btn-mute-title" muted={muted} onToggle={onToggleMute} />
       </div>
 
-      <div className="title-hero">
-        <svg
-          className="title-emblem"
-          viewBox="0 0 420 138"
-          role="img"
-          aria-label="Amphiber: Echo del Abismo"
-        >
-          <defs>
-            <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#e8ffff" stopOpacity="1" />
-              <stop offset="45%" stopColor="#48f0ff" stopOpacity="0.72" />
-              <stop offset="100%" stopColor="#48f0ff" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-          <g transform="translate(210, 42)" fill="none">
-            <circle
-              r="36"
-              stroke="#48f0ff"
-              strokeOpacity="0.16"
-              strokeWidth="1.2"
-              strokeDasharray="5 5"
-            />
-            <circle
-              r="24"
-              stroke="#5effc2"
-              strokeOpacity="0.34"
-              strokeWidth="1.4"
-            />
-            <circle
-              r="13"
-              stroke="#48f0ff"
-              strokeOpacity="0.68"
-              strokeWidth="1.6"
-            />
-            <circle r="18" fill="url(#coreGlow)" />
-            <path
-              d="M 0 -7 C 4.5 -2, 5 4, 0 8 C -5 4, -4.5 -2, 0 -7 Z"
-              fill="#e8ffff"
-            />
-          </g>
-          <text
-            x="210"
-            y="102"
-            textAnchor="middle"
-            fill="#e8f8ff"
-            fontSize="36"
-            fontWeight="700"
-            letterSpacing="8"
+      <div className="title-scroll">
+        <div className="title-hero">
+          <svg
+            className="title-emblem"
+            viewBox="0 0 420 138"
+            role="img"
+            aria-label="Amphiber: Echo del Abismo"
           >
-            AMPHIBER
-          </text>
-          <text
-            x="210"
-            y="128"
-            textAnchor="middle"
-            fill="#48f0ff"
-            fontSize="15"
-            fontWeight="600"
-            letterSpacing="6"
-          >
-            ECHO DEL ABISMO
-          </text>
-        </svg>
+            <defs>
+              <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#e8ffff" stopOpacity="1" />
+                <stop offset="45%" stopColor="#48f0ff" stopOpacity="0.72" />
+                <stop offset="100%" stopColor="#48f0ff" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <g transform="translate(210, 42)" fill="none">
+              <circle
+                r="36"
+                stroke="#48f0ff"
+                strokeOpacity="0.16"
+                strokeWidth="1.2"
+                strokeDasharray="5 5"
+              />
+              <circle
+                r="24"
+                stroke="#5effc2"
+                strokeOpacity="0.34"
+                strokeWidth="1.4"
+              />
+              <circle
+                r="13"
+                stroke="#48f0ff"
+                strokeOpacity="0.68"
+                strokeWidth="1.6"
+              />
+              <circle r="18" fill="url(#coreGlow)" />
+              <path
+                d="M 0 -7 C 4.5 -2, 5 4, 0 8 C -5 4, -4.5 -2, 0 -7 Z"
+                fill="#e8ffff"
+              />
+            </g>
+            <text
+              x="210"
+              y="102"
+              textAnchor="middle"
+              fill="#e8f8ff"
+              fontSize="36"
+              fontWeight="700"
+              letterSpacing="8"
+            >
+              AMPHIBER
+            </text>
+            <text
+              x="210"
+              y="128"
+              textAnchor="middle"
+              fill="#48f0ff"
+              fontSize="15"
+              fontWeight="600"
+              letterSpacing="6"
+            >
+              ECHO DEL ABISMO
+            </text>
+          </svg>
 
-        <p className="title-tagline">{t('title.tagline')}</p>
+          <p className="title-tagline">{t('title.tagline')}</p>
 
-        <div className="mode-picker" role="radiogroup" aria-label={t('title.mode')}>
-          {MODE_ORDER.map((m) => {
-            const unlocked = isModeUnlocked(m, lv.level);
-            return (
-              <button
-                key={m}
-                type="button"
-                role="radio"
-                aria-checked={mode === m}
-                className={`mode-chip${mode === m ? ' on' : ''}${unlocked ? '' : ' locked'}`}
-                disabled={!unlocked}
-                title={unlocked ? t(`mode.${m}.desc`) : t('title.unlockAt', { n: MODES[m].unlockLevel })}
-                onClick={() => onSelectMode?.(m)}
-              >
-                {unlocked ? '' : '🔒 '}
-                {t(`mode.${m}`)}
+          <div className="mode-picker" role="radiogroup" aria-label={t('title.mode')}>
+            {MODE_ORDER.map((m) => {
+              const unlocked = isModeUnlocked(m, lv.level);
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === m}
+                  className={`mode-chip${mode === m ? ' on' : ''}${unlocked ? '' : ' locked'}`}
+                  disabled={!unlocked}
+                  title={unlocked ? t(`mode.${m}.desc`) : t('title.unlockAt', { n: MODES[m].unlockLevel })}
+                  onClick={() => onSelectMode?.(m)}
+                >
+                  {unlocked ? '' : '🔒 '}
+                  {t(`mode.${m}`)}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mode-desc">{t(`mode.${mode}.desc`)}</p>
+
+          <div className="evo-picker" role="radiogroup" aria-label={t('title.evolution')}>
+            {EVOLUTION_ORDER.map((id) => {
+              const owned = meta ? meta.unlocks.evolutions.includes(id) : id === 'larva';
+              const def = EVOLUTIONS[id];
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={evo === id}
+                  className={`evo-card${evo === id ? ' on' : ''}${owned ? '' : ' locked'}`}
+                  disabled={!owned}
+                  onClick={() => onSelectEvolution?.(id)}
+                  title={t(`evo.${id}.desc`)}
+                >
+                  <span className="evo-dot" style={{ background: `rgb(${def.bodyRgb.join(',')})` }} aria-hidden="true" />
+                  <span className="evo-name">{t(`evo.${id}.name`)}</span>
+                  <span className="evo-sub">{owned ? t(`ability.${def.ability}`) : t(`evo.${id}.unlock`)}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="title-cta-stack" ref={ctaRef}>
+            {checkpoint && (
+              <button type="button" className="cta-continue" onClick={() => onContinue?.()}>
+                {t('title.continue', { n: checkpoint.depth, mode: t(`mode.${checkpoint.mode}`) })}
               </button>
-            );
-          })}
-        </div>
-        <p className="mode-desc">{t(`mode.${mode}.desc`)}</p>
-
-        <div className="evo-picker" role="radiogroup" aria-label={t('title.evolution')}>
-          {EVOLUTION_ORDER.map((id) => {
-            const owned = meta ? meta.unlocks.evolutions.includes(id) : id === 'larva';
-            const def = EVOLUTIONS[id];
-            return (
-              <button
-                key={id}
-                type="button"
-                role="radio"
-                aria-checked={evo === id}
-                className={`evo-card${evo === id ? ' on' : ''}${owned ? '' : ' locked'}`}
-                disabled={!owned}
-                onClick={() => onSelectEvolution?.(id)}
-                title={t(`evo.${id}.desc`)}
-              >
-                <span className="evo-dot" style={{ background: `rgb(${def.bodyRgb.join(',')})` }} aria-hidden="true" />
-                <span className="evo-name">{t(`evo.${id}.name`)}</span>
-                <span className="evo-sub">{owned ? t(`ability.${def.ability}`) : t(`evo.${id}.unlock`)}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="title-cta-stack">
-          {checkpoint && (
-            <button type="button" className="cta-continue" onClick={() => onContinue?.()}>
-              {t('title.continue', { n: checkpoint.depth, mode: t(`mode.${checkpoint.mode}`) })}
+            )}
+            <button type="button" className="cta-primary" id="btn-start" data-start="true" onClick={handleStartClick}>
+              {t('title.play')}
             </button>
-          )}
-          <button type="button" className="cta-primary" id="btn-start" data-start="true" onClick={handleStartClick}>
-            {t('title.play')}
-          </button>
-          <button
-            type="button"
-            className={hasAffordableUpgrade ? 'cta-station has-upgrade' : 'cta-station'}
-            id="btn-shop-title"
-            onClick={handleShopClick}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 17h14M7 17V9a5 5 0 0 1 10 0v8M12 4V2M9 11h6" />
-              <circle cx="12" cy="11" r="2.2" />
-            </svg>
-            <span>{t('menu.lab')}</span>
-            <span className="station-ready-note" id="title-station-note" style={hasAffordableUpgrade ? undefined : { display: 'none' }}>
-              · {t('title.upgradeReady')}
-            </span>
-          </button>
-        </div>
-
-        <nav className="menu-nav" aria-label="menu">
-          {NAV.map((n) => (
-            <button key={n.id} type="button" className="nav-btn" onClick={() => onOpenPanel?.(n.id)}>
+            <button
+              type="button"
+              className={hasAffordableUpgrade ? 'cta-station has-upgrade' : 'cta-station'}
+              id="btn-shop-title"
+              onClick={handleShopClick}
+            >
               <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d={n.icon} />
+                <path d="M5 17h14M7 17V9a5 5 0 0 1 10 0v8M12 4V2M9 11h6" />
+                <circle cx="12" cy="11" r="2.2" />
               </svg>
-              <span>{t(`menu.${n.id}`)}</span>
-              {n.id === 'missions' && pendingMissions > 0 && <span className="nav-badge">{pendingMissions}</span>}
+              <span>{t('menu.lab')}</span>
+              <span className="station-ready-note" id="title-station-note" style={hasAffordableUpgrade ? undefined : { display: 'none' }}>
+                · {t('title.upgradeReady')}
+              </span>
             </button>
-          ))}
-        </nav>
+          </div>
+        </div>
       </div>
+
+      <nav className="menu-nav" aria-label="menu" ref={navRef}>
+        {NAV.map((n) => (
+          <button key={n.id} type="button" className="nav-btn" onClick={() => onOpenPanel?.(n.id)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d={n.icon} />
+            </svg>
+            <span>{t(`menu.${n.id}`)}</span>
+            {n.id === 'missions' && pendingMissions > 0 && <span className="nav-badge">{pendingMissions}</span>}
+          </button>
+        ))}
+      </nav>
 
       <div className="control-hint">{t('title.controls')}</div>
     </section>

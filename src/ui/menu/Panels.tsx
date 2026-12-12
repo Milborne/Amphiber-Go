@@ -1,3 +1,4 @@
+import { canToggleFullscreen, enterFullscreen, exitFullscreen } from '../../platform/fullscreen';
 import { memo, useState, type ReactNode } from 'react';
 import type { GameEngine } from '../../game/runtime/gameEngine';
 import type { MetaProfile, MetaSettings } from '../../game/meta/metaStore';
@@ -144,7 +145,7 @@ function CollectionPanel({ meta, engine }: { meta: Readonly<MetaProfile>; engine
               <div key={f} className={`card${known ? '' : ' locked'}`}>
                 <div className="card-title">{known ? t(`enemy.${f}`) : '???'}</div>
                 <div className="card-sub">{known ? t(`enemy.${f}.desc`) : t('col.unknownCreature')}</div>
-                {known && <div className="card-meta">{t('col.revealed', { n: b.revealed })}</div>}
+                {known && <div className="card-meta">{t(b.revealed === 1 ? 'col.revealed.one' : 'col.revealed', { n: b.revealed })}</div>}
               </div>
             );
           })}
@@ -160,7 +161,7 @@ function CollectionPanel({ meta, engine }: { meta: Readonly<MetaProfile>; engine
                 <div key={p.id} className={`card${rec ? '' : ' locked'}`} style={rec ? { borderColor: rgb(SECRET_TYPES[p.type].rgb, 0.6) } : undefined}>
                   <div className="card-title">{rec ? t(p.nameKey) : '???'}</div>
                   <div className="card-sub">{t(`secret.type.${p.type}`)} · {t(`biome.${p.biome}`)}</div>
-                  {rec && <div className="card-meta">{t('col.visits', { n: rec.found })}</div>}
+                  {rec && <div className="card-meta">{t(rec.found === 1 ? 'col.visits.one' : 'col.visits', { n: rec.found })}</div>}
                 </div>
               );
             })}
@@ -359,10 +360,18 @@ function SettingsPanel({ meta, engine, onPrivacy, onRestore }: { meta: Readonly<
       <output>{fmt(st[key])}</output>
     </label>
   );
-  const toggle = (key: 'vibration' | 'showControlZone' | 'reducedFlashes' | 'screenShake') => (
+  const toggle = (key: 'vibration' | 'showControlZone' | 'reducedFlashes' | 'screenShake' | 'fullscreen') => (
     <label className="set-row toggle">
       <span>{t(`set.${key}`)}</span>
-      <input type="checkbox" checked={st[key]} onChange={(e) => set({ [key]: e.target.checked } as Partial<MetaSettings>)} />
+      <input
+        type="checkbox"
+        checked={st[key]}
+        onChange={(e) => {
+          const on = e.target.checked;
+          if (key === 'fullscreen') (on ? enterFullscreen : exitFullscreen)();
+          set({ [key]: on } as Partial<MetaSettings>);
+        }}
+      />
     </label>
   );
   const choice = <K extends 'locale' | 'handedness' | 'quality'>(key: K, options: readonly MetaSettings[K][]) => (
@@ -393,6 +402,7 @@ function SettingsPanel({ meta, engine, onPrivacy, onRestore }: { meta: Readonly<
       {choice('quality', ['auto', 'high', 'low'])}
       {toggle('reducedFlashes')}
       {toggle('screenShake')}
+      {canToggleFullscreen() && toggle('fullscreen')}
       {choice('locale', ['es', 'en'])}
       <h3>{t('set.account')}</h3>
       <div className="set-actions">
