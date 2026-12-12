@@ -23,14 +23,16 @@ export function generateTunnelSlice(
   prevCenterX: number,
   arenaWidth: number,
   depthMeters: number,
-  rand01: number
+  rand01: number,
+  gapBoost = 0
 ): TunnelSliceGeometry {
   const diff = getDifficulty(depthMeters);
   // Opening 160m stays generously wide so player survives first seconds easily
   const safeOpeningBoost = depthMeters < 160 ? (1 - depthMeters / 160) * 0.16 : 0;
-  const minGapPx = Math.max(118, Math.min(154, arenaWidth * 0.42));
-  const targetGapRatio = lerp(0.50, 0.25, diff.narrowFactor) + safeOpeningBoost;
-  const gapWidth = Math.max(minGapPx, Math.min(arenaWidth * 0.72, arenaWidth * targetGapRatio));
+  const minGapPx = Math.max(118, CONFIG.PLAYER_RADIUS * 8.2);
+  const targetGapRatio = lerp(0.50, 0.25, diff.narrowFactor) + safeOpeningBoost + Math.max(0, gapBoost);
+  const maxRatio = Math.max(0.72, Math.min(0.96, 0.72 + Math.max(0, gapBoost)));
+  const gapWidth = Math.max(minGapPx, Math.min(arenaWidth * maxRatio, arenaWidth * targetGapRatio));
 
   const margin = Math.max(44, arenaWidth * 0.09);
   const halfGap = gapWidth * 0.5;
@@ -38,7 +40,7 @@ export function generateTunnelSlice(
   const maxCenter = Math.max(minCenter, arenaWidth - margin - halfGap);
 
   // Gently meander safe corridor center
-  const maxShift = Math.min(arenaWidth * 0.075, 32 + diff.narrowFactor * 8);
+  const maxShift = Math.min(arenaWidth * 0.14, 72 + diff.narrowFactor * 52);
   const rawShift = (rand01 - 0.5) * 2 * maxShift;
   // In the first 90m keep center near the middle so no-input start is safe
   const centerPull = depthMeters < 90 ? (arenaWidth * 0.5 - prevCenterX) * 0.35 : 0;

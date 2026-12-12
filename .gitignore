@@ -6,3 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+dist-itch/
+release/
+!.env.itch
+!.env.android
+dist-offline/

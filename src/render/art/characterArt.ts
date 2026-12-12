@@ -64,7 +64,17 @@ export interface AmphiRenderInput {
   readonly hazards?: readonly Readonly<HazardEntity>[];
   readonly plankton?: readonly Readonly<PlanktonEntity>[];
   readonly pulses?: readonly Readonly<PulseWaveEntry>[];
+  /** Evolution form (adds shell / fins) and cosmetic overrides. */
+  readonly evolution?: 'larva' | 'nautilus' | 'phantom';
+  readonly bodyTint?: ColorTriple;
+  readonly hat?: string;
 }
+
+const EVOLUTION_TINTS: Record<string, ColorTriple> = {
+  larva: [96, 242, 255],
+  nautilus: [255, 200, 132],
+  phantom: [196, 150, 255]
+};
 
 /**
  * Pre-allocated visual smoothing state owned by `CanvasRenderer`.
@@ -415,6 +425,7 @@ export function drawAmphiLarva(
   updateVisualState(vs, expression, chargeRatio, time);
 
   const accentColor = safeColorTriple(frame.palette?.accent, FALLBACK_ART_PALETTE.accent);
+  const bodyCore: ColorTriple = frame.bodyTint ?? EVOLUTION_TINTS[frame.evolution ?? 'larva'] ?? AMPHI_BODY_CORE;
   const px = Number.isFinite(player.x) ? player.x : 0;
   const py = Number.isFinite(player.y) ? player.y : 0;
   const angle = Number.isFinite(player.angle) ? player.angle : Math.PI * 0.5;
@@ -446,7 +457,7 @@ export function drawAmphiLarva(
       ? AMPHI_BODY_HIT
       : vs.smugBlend > 0.5
         ? AMPHI_STEALTH_GLOW
-        : AMPHI_BODY_CORE;
+        : bodyCore;
   drawBiolumHalo(
     ctx,
     0,
@@ -482,7 +493,7 @@ export function drawAmphiLarva(
   const ciliaStroke =
     hitFlash > 0
       ? rgbToRgba(AMPHI_BODY_HIT, 0.92)
-      : blendRgbRgba(AMPHI_BODY_CORE, accentColor, 0.35, 0.9 * blindDim + 0.1);
+      : blendRgbRgba(bodyCore, accentColor, 0.35, 0.9 * blindDim + 0.1);
   const ciliaTip =
     hitFlash > 0
       ? 'rgba(255,214,224,0.96)'
@@ -548,7 +559,7 @@ export function drawAmphiLarva(
   const gillFill =
     hitFlash > 0
       ? 'rgba(255,146,174,0.86)'
-      : blendRgbRgba(AMPHI_BODY_CORE, accentColor, 0.44, 0.82 * blindDim + 0.14);
+      : blendRgbRgba(bodyCore, accentColor, 0.44, 0.82 * blindDim + 0.14);
 
   ctx.fillStyle = gillFill;
   ctx.strokeStyle = outlineStr;
@@ -601,7 +612,7 @@ export function drawAmphiLarva(
     bodyGrad.addColorStop(1, 'rgba(24,72,102,0.94)');
   } else {
     bodyGrad.addColorStop(0, blendRgbRgba(AMPHI_RIM_BRIGHT, accentColor, 0.18, 0.96));
-    bodyGrad.addColorStop(0.48, blendRgbRgba(AMPHI_BODY_CORE, accentColor, 0.16, 0.9));
+    bodyGrad.addColorStop(0.48, blendRgbRgba(bodyCore, accentColor, 0.16, 0.9));
     bodyGrad.addColorStop(1, rgbToRgba(AMPHI_BODY_DEEP, 0.94));
   }
 
@@ -681,7 +692,7 @@ export function drawAmphiLarva(
       ? rgbToRgba(AMPHI_BODY_HIT, 0.95)
       : vs.blindBlend > 0.5
         ? rgbToRgba(AMPHI_BODY_BLIND, 0.95)
-        : blendRgbRgba(AMPHI_BODY_CORE, accentColor, 0.18, 0.95);
+        : blendRgbRgba(bodyCore, accentColor, 0.18, 0.95);
 
   // Subtle natural blink in curious mode (deterministic on `time`, zero timers)
   const blinkCycle = ((time % 4.1) + 4.1) % 4.1;
@@ -835,8 +846,143 @@ export function drawAmphiLarva(
     drawSweatDrop(ctx, 10.6, -5.2 + dropBob, 0.9, dropAlpha);
   }
 
+  // 11. Evolution features & cosmetic hat
+  drawEvolutionFeatures(ctx, frame.evolution ?? 'larva', bodyCore, outlineStr, time);
+  if (frame.hat && frame.hat !== 'hat_none') drawHat(ctx, frame.hat, outlineStr, time);
+
   ctx.restore();
   return expression;
+}
+
+function drawEvolutionFeatures(
+  ctx: CanvasRenderingContext2D,
+  evolution: string,
+  core: ColorTriple,
+  outline: string,
+  time: number
+): void {
+  if (evolution === 'nautilus') {
+    // Spiral nacre shell on the crown
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.6;
+    ctx.fillStyle = 'rgba(255,226,180,0.92)';
+    ctx.beginPath();
+    ctx.arc(0, -12, 7.5, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(190,120,70,0.9)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    for (let i = 0; i <= 18; i++) {
+      const a = Math.PI + (i / 18) * Math.PI * 1.6;
+      const r = 6.5 * (1 - i / 24);
+      const x = Math.cos(a) * r;
+      const y = -12.5 + Math.sin(a) * r * 0.8;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  } else if (evolution === 'phantom') {
+    // Wispy translucent side fins
+    for (const side of [-1, 1]) {
+      const flap = Math.sin(time * 7 + side) * 3;
+      ctx.fillStyle = `rgba(${core[0]},${core[1]},${core[2]},0.42)`;
+      ctx.beginPath();
+      ctx.moveTo(side * 9, -2);
+      ctx.quadraticCurveTo(side * 22, -8 + flap, side * 20, 6 + flap);
+      ctx.quadraticCurveTo(side * 14, 4, side * 9, 4);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+}
+
+/** Cosmetic hats drawn on Amphi's crown (procedural, no raster assets). */
+export function drawHat(ctx: CanvasRenderingContext2D, hat: string, outline: string, time: number): void {
+  ctx.save();
+  ctx.translate(0, -14);
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 1.3;
+  switch (hat) {
+    case 'hat_coral_crown':
+      ctx.fillStyle = '#ff8fb1';
+      ctx.beginPath();
+      ctx.moveTo(-7, 2);
+      for (let i = 0; i < 5; i++) ctx.lineTo(-7 + i * 3.5 + 1.75, -5 - (i % 2) * 2);
+      ctx.lineTo(7, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
+    case 'hat_snorkel':
+      ctx.fillStyle = '#ffd970';
+      ctx.fillRect(5, -10, 3, 12);
+      ctx.strokeRect(5, -10, 3, 12);
+      break;
+    case 'hat_kelp_bow':
+      ctx.fillStyle = '#7dff9e';
+      ctx.beginPath();
+      ctx.ellipse(-4, 0, 4, 2.6, -0.4, 0, Math.PI * 2);
+      ctx.ellipse(4, 0, 4, 2.6, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    case 'hat_captain':
+      ctx.fillStyle = '#1d3b6b';
+      ctx.fillRect(-7, -4, 14, 5);
+      ctx.strokeRect(-7, -4, 14, 5);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-8, 0, 16, 2);
+      break;
+    case 'hat_halo':
+      ctx.strokeStyle = `rgba(255,236,140,${(0.7 + Math.sin(time * 3) * 0.2).toFixed(3)})`;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(0, -4, 7, 2.2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    case 'hat_antenna':
+      ctx.beginPath();
+      ctx.moveTo(0, 2);
+      ctx.quadraticCurveTo(3, -6, 0, -10);
+      ctx.stroke();
+      ctx.fillStyle = '#5effc2';
+      ctx.beginPath();
+      ctx.arc(0, -10, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    case 'hat_crystal':
+      ctx.fillStyle = 'rgba(180,230,255,0.9)';
+      ctx.beginPath();
+      ctx.moveTo(0, -9);
+      ctx.lineTo(4, 0);
+      ctx.lineTo(-4, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
+    case 'hat_pirate':
+      ctx.fillStyle = '#141414';
+      ctx.beginPath();
+      ctx.moveTo(-9, 2);
+      ctx.quadraticCurveTo(0, -9, 9, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(0, -2, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    default:
+      ctx.fillStyle = '#ffd970';
+      ctx.beginPath();
+      ctx.arc(0, -2, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawAmphiMouth(

@@ -45,6 +45,10 @@ export interface OscillatorNodeLike extends AudioNodeLike {
   stop(when?: number): void;
 }
 
+export interface StereoPannerNodeLike extends AudioNodeLike {
+  readonly pan: AudioParamLike;
+}
+
 export interface AudioContextLike {
   readonly currentTime: number;
   readonly state: AudioContextState;
@@ -53,6 +57,7 @@ export interface AudioContextLike {
   createBiquadFilter(): BiquadFilterNodeLike;
   createDelay(maxDelayTime?: number): DelayNodeLike;
   createOscillator(): OscillatorNodeLike;
+  createStereoPanner?(): StereoPannerNodeLike;
   resume(): Promise<void> | void;
   suspend?(): Promise<void> | void;
   close?(): Promise<void> | void;
@@ -806,6 +811,110 @@ export class SoundEngine {
     } catch {
       // Never throw uncaught audio errors during gameplay.
     }
+  }
+
+  /** Sound-effects volume (0..1) from settings; music has its own bus in MusicEngine. */
+  setSfxVolume(volume: number): void {
+    this.setVolume(volume);
+  }
+
+  /** Exposes the live AudioContext (after unlock) so the adaptive MusicEngine can share it. */
+  getContext(): AudioContextLike | null {
+    return this._unlocked && this.ctx && this.ctx.state !== 'closed' ? this.ctx : null;
+  }
+
+  /**
+   * Generic synthesized tone with optional stereo panning and reverb send.
+   * Used by the expanded SFX set (warnings, bonuses, secrets, flow shifts, bosses).
+   */
+  private tone(
+    freq: number,
+    endFreq: number,
+    type: OscillatorType,
+    duration: number,
+    peak: number,
+    pan = 0,
+    delay = 0,
+    reverb = false
+  ): void {
+    if (!this.canPlayEffects()) return;
+    const ctx = this.ctx!;
+    const master = this.master!;
+    try {
+      const t = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(Math.max(20, freq), t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t + duration);
+      gain.gain.setValueAtTime(MIN_GAIN_FLOOR, t);
+      gain.gain.linearRampToValueAtTime(peak, t + Math.min(0.02, duration * 0.2));
+      gain.gain.exponentialRampToValueAtTime(MIN_GAIN_FLOOR, t + duration);
+      osc.connect(gain);
+      let panner: StereoPannerNodeLike | null = null;
+      if (pan !== 0 && typeof ctx.createStereoPanner === 'function') {
+        panner = ctx.createStereoPanner();
+        panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), t);
+        gain.connect(panner);
+        panner.connect(master);
+      } else {
+        gain.connect(master);
+      }
+      if (reverb && this.reverbInput) gain.connect(this.reverbInput);
+      osc.onended = () => {
+        safeDisconnect(osc);
+        safeDisconnect(gain);
+        if (panner) safeDisconnect(panner);
+      };
+      osc.start(t);
+      osc.stop(t + duration + 0.02);
+    } catch {
+      // Never throw uncaught audio errors during gameplay.
+    }
+  }
+
+  /** Directional two-note warning before a creature attacks (pan −1..1 = left..right). */
+  playWarning(pan: number, intensity = 1): void {
+    const g = 0.05 + 0.07 * Math.max(0, Math.min(1, intensity));
+    this.tone(880, 740, 'triangle', 0.12, g, pan);
+    this.tone(660, 520, 'triangle', 0.16, g * 0.9, pan, 0.09);
+  }
+
+  playBonus(): void {
+    this.tone(523, 784, 'sine', 0.18, 0.12, 0, 0, true);
+    this.tone(784, 1046, 'triangle', 0.22, 0.1, 0, 0.08, true);
+  }
+
+  playSecret(): void {
+    [392, 494, 587, 740, 988].forEach((f, i) => this.tone(f, f * 1.01, 'sine', 0.5, 0.08, (i - 2) * 0.3, i * 0.09, true));
+  }
+
+  playFlowWarning(): void {
+    this.tone(70, 45, 'sawtooth', 0.9, 0.08);
+    this.tone(140, 90, 'sine', 0.8, 0.06, 0, 0.1);
+  }
+
+  playFlowWhoosh(): void {
+    this.tone(200, 900, 'sawtooth', 0.5, 0.05, -0.6);
+    this.tone(900, 160, 'sawtooth', 0.6, 0.05, 0.6, 0.25);
+  }
+
+  playBossRoar(): void {
+    this.tone(90, 38, 'sawtooth', 1.4, 0.14);
+    this.tone(60, 30, 'square', 1.2, 0.06, 0, 0.1);
+  }
+
+  playBossHit(): void {
+    this.tone(300, 120, 'square', 0.18, 0.1);
+    this.tone(1200, 600, 'triangle', 0.12, 0.06, 0, 0.02);
+  }
+
+  playChoice(): void {
+    this.tone(660, 990, 'sine', 0.2, 0.1, 0, 0, true);
+  }
+
+  playProjectile(pan: number): void {
+    this.tone(1400, 300, 'square', 0.12, 0.04, pan);
   }
 
   /** Stops all persistent oscillators, disconnects audio nodes, and closes the AudioContext. */

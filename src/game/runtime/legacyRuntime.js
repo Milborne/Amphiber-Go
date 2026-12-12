@@ -1,3 +1,4 @@
+import { AdaptiveQuality } from '../../render/adaptiveQuality';
 import { AmphiberCore } from '../core/index';
 import { attachInputListeners } from '../input/inputController';
 import { attachAudioLifecycleListeners } from '../../audio/soundEngine';
@@ -103,13 +104,19 @@ export function createLegacyGameRuntime(options = {}) {
   /* =====================================================================
      LOOP, VIEWPORT & LIFECYCLE ORCHESTRATION
      ===================================================================== */
+  const adaptiveQuality = new AdaptiveQuality();
+
   function resizeViewport() {
     if (!renderer || !engine || disposed) return;
     const width = win.innerWidth || 1280;
     const height = win.innerHeight || 720;
-    const dpr = win.devicePixelRatio || 1;
-    renderer.resize(width, height, dpr);
-    engine.resize(width, height);
+    const q = adaptiveQuality.getInfo();
+    const dpr = Math.min(win.devicePixelRatio || 1, q.dprCap);
+    // Camera zoom: the simulation sees a larger logical screen that the renderer scales down
+    const zoom = typeof engine.getCameraZoom === 'function' ? engine.getCameraZoom() : 1;
+    renderer.resize(width, height, dpr, zoom);
+    if (typeof renderer.setAutoLowQuality === 'function') renderer.setAutoLowQuality(q.lowEffects);
+    engine.resize(width / zoom, height / zoom);
   }
 
   function handleVisibilityChange() {
@@ -143,6 +150,13 @@ export function createLegacyGameRuntime(options = {}) {
         }
       }
       lastFrameTime = now;
+
+      // Adaptive resolution: step DPR / effects down on slow devices, back up when smooth
+      if (effectiveDt > 0) {
+        const meta = typeof engine.getMeta === 'function' ? engine.getMeta() : null;
+        const settingChanged = meta ? adaptiveQuality.setSetting(meta.settings.quality) : false;
+        if (adaptiveQuality.sample(effectiveDt) || settingChanged) resizeViewport();
+      }
 
       if (effectiveDt > 0) {
         engine.update(effectiveDt);
@@ -228,6 +242,7 @@ export function createLegacyGameRuntime(options = {}) {
       snapshotThrottleMs: options.snapshotThrottleMs,
       createSaveManager: options.createSaveManager,
       createSoundEngine: options.createSoundEngine,
+      createMetaStore: options.createMetaStore,
       onSnapshot: options.onSnapshot,
       onEvent: options.onEvent,
       onModeChange: (nextMode) => {
@@ -421,6 +436,7 @@ export function createLegacyGameRuntime(options = {}) {
     closeResearchStation,
     buyUpgrade,
     toggleMute,
+    getEngine: () => (engine && !disposed ? engine : null),
     getDiagnostics: () => {
       const engineDiag = engine
         ? engine.getDiagnostics()

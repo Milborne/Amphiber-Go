@@ -5,6 +5,9 @@ export type GameMode = 'title' | 'playing' | 'paused' | 'gameover' | 'shop';
 
 export type PointerKind = 'mouse' | 'touch' | 'pen' | string;
 
+/** A latched sonar charge fires by itself after staying full for this long. */
+export const LATCH_AUTO_RELEASE_SEC = 1.0;
+
 export interface PointerInputEvent {
   readonly pointerId: number;
   readonly pointerType: PointerKind;
@@ -51,6 +54,24 @@ export interface InputState {
   spaceDuration: number;
   charging: boolean;
   chargeRatio: number;
+  /** Relative steering: true once the primary press travelled beyond the dead zone. */
+  steerEngaged: boolean;
+  /** Accumulated raw travel (px) of the primary press before engagement. */
+  steerTravel: number;
+  steerLastX: number;
+  steerLastY: number;
+  /** Pending relative displacement (screen px, sensitivity applied) not yet consumed by the engine. */
+  steerDx: number;
+  steerDy: number;
+  /** On-screen sonar button currently held (behaves like holding Space). */
+  buttonHeld: boolean;
+  /** Sonar button tapped once: the echo keeps charging hands-free until a second tap or auto-release. */
+  buttonLatched: boolean;
+}
+
+export interface SteerDelta {
+  dx: number;
+  dy: number;
 }
 
 export interface InputControllerCallbacks {
@@ -63,6 +84,7 @@ export interface InputControllerCallbacks {
   onRestart?(): void;
   onStartDive?(): void;
   onCloseShop?(): void;
+  onAbility?(): void;
 }
 
 export interface InputControllerOptions {
@@ -72,12 +94,18 @@ export interface InputControllerOptions {
   touchTapMaxDurationSec?: number;
   /** Maximum hold duration (sec) for a stationary mouse quick-click sonar pulse. */
   mouseTapMaxDurationSec?: number;
+  /** Relative steering multiplier (finger px → Amphi px). */
+  sensitivity?: number;
+  /** Dead zone (px) before relative steering engages. */
+  deadzonePx?: number;
 }
 
 export const INPUT_DEFAULTS = Object.freeze({
   DRAG_THRESHOLD_PX: 18,
   TOUCH_TAP_MAX_DURATION_SEC: 0.34,
-  MOUSE_TAP_MAX_DURATION_SEC: CONFIG.CHARGE_THRESHOLD_SEC + 0.15
+  MOUSE_TAP_MAX_DURATION_SEC: CONFIG.CHARGE_THRESHOLD_SEC + 0.15,
+  SENSITIVITY: 1.4,
+  DEADZONE_PX: 6
 });
 
 const MOVEMENT_KEY_CODES = new Set<string>([
@@ -109,8 +137,13 @@ export class InputController {
   private readonly touchTapMaxDurationSec: number;
   private readonly mouseTapMaxDurationSec: number;
   private readonly keysSet = new Set<string>();
+  /** Swallows the pointerup that follows the second (firing) tap on a latched sonar button. */
+  private ignoreNextButtonUp = false;
   private readonly axes: KeyboardAxes = { kx: 0, ky: 0 };
   private readonly state: InputState;
+  private readonly steerOut: SteerDelta = { dx: 0, dy: 0 };
+  private sensitivity: number;
+  private deadzonePx: number;
 
   constructor(callbacks: InputControllerCallbacks, options: InputControllerOptions = {}) {
     this.callbacks = callbacks;
@@ -119,6 +152,8 @@ export class InputController {
       options.touchTapMaxDurationSec ?? INPUT_DEFAULTS.TOUCH_TAP_MAX_DURATION_SEC;
     this.mouseTapMaxDurationSec =
       options.mouseTapMaxDurationSec ?? INPUT_DEFAULTS.MOUSE_TAP_MAX_DURATION_SEC;
+    this.sensitivity = options.sensitivity ?? INPUT_DEFAULTS.SENSITIVITY;
+    this.deadzonePx = options.deadzonePx ?? INPUT_DEFAULTS.DEADZONE_PX;
 
     this.state = {
       keys: this.keysSet,
@@ -136,8 +171,90 @@ export class InputController {
       spaceHeld: false,
       spaceDuration: 0,
       charging: false,
-      chargeRatio: 0
+      chargeRatio: 0,
+      steerEngaged: false,
+      steerTravel: 0,
+      steerLastX: 0,
+      steerLastY: 0,
+      steerDx: 0,
+      steerDy: 0,
+      buttonHeld: false,
+      buttonLatched: false
     };
+  }
+
+  /** Updates relative steering tuning (from player settings). */
+  setSteerSettings(sensitivity: number, deadzonePx: number): void {
+    if (Number.isFinite(sensitivity) && sensitivity > 0) this.sensitivity = sensitivity;
+    if (Number.isFinite(deadzonePx) && deadzonePx >= 0) this.deadzonePx = deadzonePx;
+  }
+
+  getSteerSettings(): { sensitivity: number; deadzonePx: number } {
+    return { sensitivity: this.sensitivity, deadzonePx: this.deadzonePx };
+  }
+
+  /**
+   * Returns and clears the relative steering displacement accumulated since the last call.
+   * Reuses a pre-allocated object (zero per-frame allocations).
+   */
+  consumeSteerDelta(): Readonly<SteerDelta> {
+    this.steerOut.dx = this.state.steerDx;
+    this.steerOut.dy = this.state.steerDy;
+    this.state.steerDx = 0;
+    this.state.steerDy = 0;
+    return this.steerOut;
+  }
+
+  /** True while a primary press is down (finger or held mouse button) and can steer Amphi. */
+  isSteering(): boolean {
+    return this.state.pressActive;
+  }
+
+  /**
+   * On-screen sonar button pressed.
+   * - Quick tap: latches a hands-free charge (keep swimming); a second tap fires it, and it
+   *   fires on its own once it has been fully charged for {@link LATCH_AUTO_RELEASE_SEC}.
+   * - Press and hold: classic hold-to-charge, released on lift.
+   */
+  beginSonarButton(): void {
+    if (this.callbacks.getMode() !== 'playing') return;
+    this.callbacks.onUserGesture?.();
+    if (this.state.buttonLatched) {
+      // Second tap: fire the latched charge now
+      this.state.buttonLatched = false;
+      this.ignoreNextButtonUp = true;
+      this.handleKeyUp('Space');
+      return;
+    }
+    if (this.state.spaceHeld) return;
+    this.state.spaceHeld = true;
+    this.state.buttonHeld = true;
+    this.state.spaceDuration = 0;
+    this.state.charging = false;
+    this.state.chargeRatio = 0;
+    if (this.state.pressActive) this.state.chargeCancelled = true;
+  }
+
+  /** On-screen sonar button released: latches after a quick tap, fires after a hold. */
+  endSonarButton(): void {
+    if (this.ignoreNextButtonUp) {
+      this.ignoreNextButtonUp = false;
+      return;
+    }
+    if (!this.state.buttonHeld) return;
+    this.state.buttonHeld = false;
+    if (this.state.spaceDuration < CONFIG.CHARGE_THRESHOLD_SEC && this.callbacks.getMode() === 'playing') {
+      this.state.buttonLatched = true; // keep spaceHeld: charging continues while the player swims
+      return;
+    }
+    this.handleKeyUp('Space');
+  }
+
+  /** Triggers the special ability (on-screen button or Shift). */
+  triggerAbility(): void {
+    if (this.callbacks.getMode() !== 'playing') return;
+    this.callbacks.onUserGesture?.();
+    this.callbacks.onAbility?.();
   }
 
   /** Returns the live input state without allocating a new object. */
@@ -167,6 +284,10 @@ export class InputController {
     this.state.pressMoved = false;
     this.state.pressDuration = 0;
     this.state.chargeCancelled = false;
+    this.state.steerEngaged = false;
+    this.state.steerTravel = 0;
+    this.state.steerDx = 0;
+    this.state.steerDy = 0;
 
     if (!this.state.spaceHeld) {
       this.state.charging = false;
@@ -191,6 +312,13 @@ export class InputController {
     this.state.spaceDuration = 0;
     this.state.charging = false;
     this.state.chargeRatio = 0;
+    this.state.steerEngaged = false;
+    this.state.steerTravel = 0;
+    this.state.steerDx = 0;
+    this.state.steerDy = 0;
+    this.state.buttonHeld = false;
+    this.state.buttonLatched = false;
+    this.ignoreNextButtonUp = false;
     this.callbacks.onChargeChange?.(false, 0);
   }
 
@@ -205,6 +333,11 @@ export class InputController {
       this.state.spaceDuration += dt;
       holdingForCharge = true;
       holdElapsed = this.state.spaceDuration;
+      if (this.state.buttonLatched && holdElapsed >= CONFIG.CHARGE_FULL_SEC + LATCH_AUTO_RELEASE_SEC) {
+        this.state.buttonLatched = false;
+        this.handleKeyUp('Space');
+        return;
+      }
     } else if (this.state.pressActive) {
       this.state.pressDuration += dt;
       // Only a stationary hold (not dragged beyond threshold) may charge sonar.
@@ -261,6 +394,12 @@ export class InputController {
     this.state.pressMoved = false;
     this.state.pressDuration = 0;
     this.state.chargeCancelled = false;
+    this.state.steerEngaged = false;
+    this.state.steerTravel = 0;
+    this.state.steerLastX = event.x;
+    this.state.steerLastY = event.y;
+    this.state.steerDx = 0;
+    this.state.steerDy = 0;
 
     if (!this.state.spaceHeld) {
       this.state.charging = false;
@@ -285,6 +424,28 @@ export class InputController {
     this.state.pointerY = event.y;
 
     if (isTrackedPress) {
+      // Relative steering: accumulate finger displacement (never the absolute finger position)
+      const mdx = event.x - this.state.steerLastX;
+      const mdy = event.y - this.state.steerLastY;
+      this.state.steerLastX = event.x;
+      this.state.steerLastY = event.y;
+      if (this.state.steerEngaged) {
+        this.state.steerDx += mdx * this.sensitivity;
+        this.state.steerDy += mdy * this.sensitivity;
+      } else {
+        const tx = event.x - this.state.pressStartX;
+        const ty = event.y - this.state.pressStartY;
+        const travel = Math.hypot(tx, ty);
+        this.state.steerTravel = travel;
+        if (travel > this.deadzonePx) {
+          // Engage: apply only the displacement beyond the dead zone so motion starts smoothly
+          this.state.steerEngaged = true;
+          const k = travel > 0 ? (travel - this.deadzonePx) / travel : 0;
+          this.state.steerDx += tx * k * this.sensitivity;
+          this.state.steerDy += ty * k * this.sensitivity;
+        }
+      }
+
       const dx = event.x - this.state.pressStartX;
       const dy = event.y - this.state.pressStartY;
       if (dx * dx + dy * dy > this.dragThresholdPx * this.dragThresholdPx) {
@@ -387,6 +548,11 @@ export class InputController {
 
     const mode = this.callbacks.getMode();
 
+    if ((code === 'ShiftLeft' || code === 'ShiftRight') && !repeat) {
+      if (mode === 'playing') this.triggerAbility();
+      return { preventDefault };
+    }
+
     if (code === 'Escape' && !repeat && mode === 'shop') {
       this.callbacks.onCloseShop?.();
       return { preventDefault };
@@ -454,6 +620,7 @@ export class InputController {
     }
 
     if (code === 'Space' && this.state.spaceHeld) {
+      this.state.buttonLatched = false;
       const wasCharging = this.state.charging;
       const ratio = this.state.chargeRatio;
       this.state.spaceHeld = false;

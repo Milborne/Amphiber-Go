@@ -1,6 +1,7 @@
 import { memo, type MouseEvent } from 'react';
 import { CONFIG } from '../../game/core/config';
 import { MuteIconButton } from '../components/MuteIconButton';
+import { useT } from '../i18n';
 
 export interface GameplayHudProps {
   readonly depth?: number;
@@ -25,7 +26,7 @@ export interface GameplayHudProps {
 
 export const GameplayHud = memo(function GameplayHud({
   depth = 0,
-  biomeName = 'Arrecife Turquesa',
+  biomeName = 'Turquoise Reef',
   score = 0,
   stealthStreak = 1,
   bestDepth = 0,
@@ -43,6 +44,7 @@ export const GameplayHud = memo(function GameplayHud({
   onPause,
   onReturnToTitle
 }: GameplayHudProps) {
+  const t = useT();
   const handlePauseClick = (e: MouseEvent<HTMLButtonElement>): void => {
     e.stopPropagation();
     e.currentTarget.blur();
@@ -56,7 +58,7 @@ export const GameplayHud = memo(function GameplayHud({
   };
 
   const arcFillColor = isBlind ? '#ff617d' : isCharging ? '#f06eff' : '#48f0ff';
-  const energyStatusText = isBlind ? 'Sin energía' : isCharging ? 'Cargando' : 'Eco';
+  const energyStatusText = isBlind ? t('hud.blind') : isCharging ? t('hud.charging') : t('hud.echo');
   const chargeSpan = isCharging
     ? Math.min(energy, CONFIG.TAP_PULSE_COST + chargeRatio * CONFIG.CHARGE_EXTRA_COST)
     : 0;
@@ -111,7 +113,7 @@ export const GameplayHud = memo(function GameplayHud({
               className={stealthStreak > 1 ? 'hud-stealth active' : 'hud-stealth'}
               id="hud-stealth"
             >
-              Sigilo ×{Math.max(2, stealthStreak)}
+              {t('hud.stealth')} ×{Math.max(2, stealthStreak)}
             </span>
           </div>
         </div>
@@ -119,7 +121,7 @@ export const GameplayHud = memo(function GameplayHud({
         <div className="hud-right-cluster">
           <div className="hud-top-actions">
             <div className="hud-best">
-              <span>Récord ∞</span>
+              <span>{t('end.best')}</span>
               <strong id="hud-best">{bestDepth} m</strong>
             </div>
             <div className="hud-icon-group">
@@ -134,7 +136,7 @@ export const GameplayHud = memo(function GameplayHud({
                 className="icon-btn"
                 id="btn-pause"
                 aria-label="Pause game"
-                title="Pausa (P)"
+                title="Pause (P)"
                 tabIndex={-1}
                 onClick={handlePauseClick}
               >
@@ -147,8 +149,8 @@ export const GameplayHud = memo(function GameplayHud({
                 type="button"
                 className="icon-btn"
                 id="btn-menu-hud"
-                aria-label="Menú principal"
-                title="Menú principal"
+                aria-label="Main Menu"
+                title="Main Menu"
                 tabIndex={-1}
                 onClick={handleMenuClick}
               >
@@ -178,7 +180,7 @@ export const GameplayHud = memo(function GameplayHud({
           id="tutorial-banner"
           role="status"
         >
-          Arrastra para nadar · Toca para eco · Mantén y suelta para usar tu habilidad
+          {t('hud.tutorial')}
         </div>
         <div className="energy-arc-wrap" aria-label="Echo energy">
           <svg className="energy-arc-svg" viewBox="0 0 260 54" aria-hidden="true">

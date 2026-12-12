@@ -81,6 +81,9 @@ const DEFAULT_PULSE_B = 255;
 const TWO_PI = Math.PI * 2;
 const HAZARD_VIEWPORT_MARGIN = 44;
 const HAZARD_PROXIMITY_RANGE = 148;
+/** Amphi's own light: unrevealed creatures beyond LIGHT_OUTER are fully invisible (only sonar reveals them). */
+export const HAZARD_LIGHT_INNER = 130;
+export const HAZARD_LIGHT_OUTER = 260;
 const SONAR_CONTACT_LEAD = 26;
 const SONAR_CONTACT_TRAIL = 96;
 
@@ -141,15 +144,25 @@ export function evaluateHazardVisualLighting(
   const upperZoneH = Math.max(120, safeViewH * 0.28);
   const topBandBoost = hy >= 0 && hy < upperZoneH ? clamp01(1 - hy / upperZoneH) : 0;
 
-  // 1. Restrained ambient pre-Echo floor so full silhouette reads in the dark abyss
-  const ambientPulse = 0.30 + 0.04 * Math.sin(phase * 1.15);
-  const ambientVis = (ambientPulse + topBandBoost * 0.04) * viewportFade;
-
-  // 2. Gentle proximity clarity as Amphi approaches
   const px = Number.isFinite(playerX) ? playerX : 0;
   const py = Number.isFinite(playerY) ? playerY : 0;
   const distToPlayer = Math.hypot(hx - px, hy - py);
-  const proxVis = Math.max(0, 1 - distToPlayer / HAZARD_PROXIMITY_RANGE) * 0.56 * viewportFade;
+  // 0 beyond Amphi's light, 1 inside its core
+  const lightT = clamp01(1 - (distToPlayer - HAZARD_LIGHT_INNER) / (HAZARD_LIGHT_OUTER - HAZARD_LIGHT_INNER));
+
+  // 1. Tactical darkness: an unknown creature inside Amphi's light is almost invisible (0–5 %),
+  //    only a faint shimmer betrays it. Beyond the light it cannot be seen at all.
+  const ambientVis = (0.025 + 0.02 * Math.max(0, Math.sin(phase * 1.15))) * viewportFade * lightT;
+
+  // 2. Nearby creatures emerge slightly from the dark (10–20 %)
+  const nearT = Math.max(0, 1 - distToPlayer / HAZARD_PROXIMITY_RANGE);
+  const proxVis = nearT > 0 ? (0.1 + nearT * 0.1) * viewportFade : 0;
+
+  // 2b. A creature preparing an attack becomes clearly readable (40–60 %)
+  //     Only inside Amphi's light, or once the sonar has revealed it.
+  const teleVis = isHazardTelegraphing(hazard)
+    ? (0.42 + 0.16 * (0.5 + 0.5 * Math.sin(phase * 9))) * viewportFade * Math.max(lightT, rawReveal > 0.02 ? 1 : 0)
+    : 0;
 
   // 3. Detect active sonar wavefront crossing or having just swept across this hazard
   let bestSonarHit = 0;
@@ -187,16 +200,34 @@ export function evaluateHazardVisualLighting(
   // 4. Concave post-Echo revelation curve holds full-body clarity briefly before settling back to dark ambient
   const revealCurve = rawReveal > 0 ? Math.pow(rawReveal, 0.58) : 0;
   const echoStrength = clamp01(Math.max(revealCurve, bestSonarHit));
-  const vis = clamp01(Math.max(ambientVis, proxVis, revealCurve, bestSonarHit * 0.95));
+  const vis = clamp01(Math.max(ambientVis, proxVis, teleVis, revealCurve, bestSonarHit * 0.95));
 
   outCtx.echoStrength = echoStrength;
   outCtx.sonarHit = bestSonarHit;
   outCtx.pulseR = pulseR;
   outCtx.pulseG = pulseG;
   outCtx.pulseB = pulseB;
-  outCtx.topBandBoost = topBandBoost;
+  // Extra contrast near the dark top band only helps creatures the player already revealed
+  outCtx.topBandBoost = topBandBoost * echoStrength;
 
   return vis;
+}
+
+/**
+ * True while a hazard telegraphs an imminent attack (jellyfish homing wind-up, sleeper quiver,
+ * coral inhale, or any extended creature wind-up).
+ */
+export function isHazardTelegraphing(h: Readonly<HazardEntity>): boolean {
+  switch (h.type) {
+    case 'jellyfish':
+      return h.telegraph > 0;
+    case 'sleeper':
+      return h.awake && h.telegraph > 0;
+    case 'coral':
+      return h.triggered;
+    default:
+      return (h as { telegraph?: number }).telegraph !== undefined && ((h as { telegraph: number }).telegraph > 0);
+  }
 }
 
 function resolveEchoStrength(vis: number, renderCtx: HazardRenderContext): number {

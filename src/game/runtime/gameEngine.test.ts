@@ -161,18 +161,9 @@ test('ENGINE PAUSE/RESUME & ENDRUN: freezes simulation when paused, resumes clea
   const finalSnap = engine.getSnapshot();
   assert.ok(finalSnap.lastRun);
   assert.equal(finalSnap.bestDepth, finalSnap.lastRun.depth);
-  assert.equal(
-    events.some((e) => e.type === 'pause'),
-    true
-  );
-  assert.equal(
-    events.some((e) => e.type === 'resume'),
-    true
-  );
-  assert.equal(
-    events.some((e) => e.type === 'runComplete'),
-    true
-  );
+  assert.equal(events.some((e) => e.type === 'pause'), true);
+  assert.equal(events.some((e) => e.type === 'resume'), true);
+  assert.equal(events.some((e) => e.type === 'runComplete'), true);
 
   engine.dispose();
 });
@@ -238,10 +229,7 @@ test('ENGINE PAUSE & RETURN TO TITLE: pause freezes simulation time completely a
 
   engine.resume();
   engine.update(1 / 60);
-  assert.ok(
-    engine.getRenderState()!.time > timeAtPause,
-    'Resume must restore simulation time progression'
-  );
+  assert.ok(engine.getRenderState()!.time > timeAtPause, 'Resume must restore simulation time progression');
 
   // Force wall collisions until player takes damage and verify returnToTitle clears all stale combat/world state
   const input = engine.getInputController()!;
@@ -337,10 +325,7 @@ test('ENGINE SNAPSHOT & EVENT RELIABILITY: preserves event order, isolates subsc
     fakeNow += 16;
     engine.update(1 / 60);
   }
-  assert.ok(
-    snapA[snapA.length - 1].depth > 0,
-    'Earlier subscriber must still receive throttled updates'
-  );
+  assert.ok(snapA[snapA.length - 1].depth > 0, 'Earlier subscriber must still receive throttled updates');
   assert.equal(
     setItemCount,
     writesAfterStart,
@@ -363,16 +348,8 @@ test('ENGINE SNAPSHOT & EVENT RELIABILITY: preserves event order, isolates subsc
   input.handleKeyUp('ArrowLeft');
 
   assert.equal(engine.getMode(), 'gameover', 'Three hits + defeat beat must transition to gameover');
-  assert.equal(
-    snapB.length,
-    snapBCountBeforeUnsub,
-    'Unsubscribed snapshot listener must receive no further updates'
-  );
-  assert.equal(
-    eventsB.length,
-    eventsBCountBeforeUnsub,
-    'Unsubscribed event listener must receive no further events'
-  );
+  assert.equal(snapB.length, snapBCountBeforeUnsub, 'Unsubscribed snapshot listener must receive no further updates');
+  assert.equal(eventsB.length, eventsBCountBeforeUnsub, 'Unsubscribed event listener must receive no further events');
 
   // Verify strict discrete event ordering: damage(fatal) -> modeChange(gameover) -> runComplete
   const fatalIdx = eventsA.findIndex((e) => e.type === 'damage' && e.isFatal);
@@ -396,58 +373,68 @@ test('ENGINE SNAPSHOT & EVENT RELIABILITY: preserves event order, isolates subsc
   engine.dispose();
 });
 
-import { profile, freshProfile } from '../core/campaign';
 
-test('Voyages end once, preserve infinite record and reset abilities', () => {
+test('ENGINE ACTION LOCK: while a rewarded ad loads no dive can start and the results screen cannot be left', () => {
+  const storage = new MemoryStorage();
   const engine = createGameEngine({
-    createSaveManager: () => new SaveManager({ storage: new MemoryStorage() })
+    random: createDeterministicRandom(7),
+    createSaveManager: () => new SaveManager({ storage }),
+    createSoundEngine: (opts) => new SoundEngine({ ...opts, createAudioContext: () => null })
   });
-  engine.initialize({ viewW: 360, viewH: 740 });
-  const state = (engine as any).state;
-  try {
-    for (const route of [2, 3, 4]) {
-      profile.route = route;
-      profile.form = route - 2;
-      engine.startDive(false);
-      assert.equal(engine.getRenderState()?.form, route - 2);
-      state.runTime = 119.995;
-      state.planktonCount = 15;
-      state.depthMeters = 999.99;
-      engine.update(1 / 60);
-      assert.equal(engine.getMode(), 'gameover');
-      assert.equal(engine.getSnapshot().bestDepth, 0);
-      const xp = profile.xp;
-      engine.endRun();
-      assert.equal(profile.xp, xp);
-    }
-    profile.route = 1;
-    engine.startDive(false);
-    state.depthMeters = 2999.99;
-    state.biomeIdx = 5;
-    engine.update(1 / 60);
-    assert.equal(engine.getRenderState()?.boss?.health, 3);
-    for (let i = 0; i < 3; i++) {
-      const boss = engine.getRenderState()!.boss!;
-      state.lives = 6;
-      for (let t = 0; t < 180 && boss.elapsed < 2; t++) engine.update(1 / 60);
-      const controller = engine.getInputController()!;
-      controller.handleKeyDown({ code: 'Space' });
-      for (let j = 0; j < 50; j++) engine.update(1 / 60);
-      controller.handleKeyUp('Space');
-      assert.equal(boss.health, 2 - i);
-      engine.pause();
-      engine.update(0.016);
-      engine.resume();
-      assert.equal(engine.getRenderState()?.boss, boss);
-      if (i < 2) for (let t = 0; t < 250 && boss.elapsed > 0; t++) engine.update(1 / 60);
-    }
-    engine.update(1 / 60);
-    assert.equal(profile.victories, 1);
-    assert.equal(engine.getMode(), 'gameover');
-    engine.startDive(false);
-    assert.equal(engine.getRenderState()?.boss, undefined);
-  } finally {
-    Object.assign(profile, freshProfile());
+  engine.initialize({ viewW: 400, viewH: 800 });
+  engine.startDive(true, 99);
+  engine.endRun();
+  assert.equal(engine.getMode(), 'gameover');
+
+  engine.setActionLock(true);
+  assert.equal(engine.isActionLocked(), true);
+  engine.startDive(true, 100);
+  assert.equal(engine.getMode(), 'gameover', 'Dive must not start while locked');
+  engine.returnToTitle();
+  engine.openResearchStation('gameover');
+  assert.equal(engine.getMode(), 'gameover', 'Menus must stay put while locked');
+
+  engine.setActionLock(false);
+  engine.startDive(true, 100);
+  assert.equal(engine.getMode(), 'playing');
+  engine.dispose();
+});
+
+for (const dir of ['right', 'left'] as const) {
+  test(`VISION ANCHOR: after a turn to the ${dir}, Amphi sits on the far side and sees ≥70 % of the screen ahead`, () => {
+    const storage = new MemoryStorage();
+    const engine = createGameEngine({
+      random: createDeterministicRandom(3),
+      createSaveManager: () => new SaveManager({ storage }),
+      createSoundEngine: (opts) => new SoundEngine({ ...opts, createAudioContext: () => null })
+    });
+    engine.initialize({ viewW: 360, viewH: 800 });
+    engine.startDive(true, 42);
+    // Make Amphi invulnerable-ish for the check: we only care about position
+    engine.forceFlowShift(dir);
+    for (let i = 0; i < 60 * 6; i++) engine.update(1 / 60);
+    const p = engine.getPlayerScreenPosition()!;
+    assert.ok(p);
+    // Obstacles arrive from the side named by the flow: 'right' → from the right edge
+    const ahead = dir === 'right' ? p.screenW - p.x : p.x;
+    assert.ok(ahead / p.screenW >= 0.7, `visible path ahead ${(ahead / p.screenW).toFixed(2)} of width`);
     engine.dispose();
-  }
+  });
+}
+
+test('START POSITION: a dive always starts near the top, wherever the menu showcase Amphi was swimming', () => {
+  const storage = new MemoryStorage();
+  const engine = createGameEngine({
+    random: createDeterministicRandom(5),
+    createSaveManager: () => new SaveManager({ storage }),
+    createSoundEngine: (opts) => new SoundEngine({ ...opts, createAudioContext: () => null })
+  });
+  engine.initialize({ viewW: 450, viewH: 1000 });
+  engine.setTitleShowcaseY(0.75);
+  for (let i = 0; i < 30; i++) engine.update(1 / 60);
+  engine.startDive(true, 11);
+  for (let i = 0; i < 120; i++) engine.update(1 / 60);
+  const p = engine.getPlayerScreenPosition()!;
+  assert.ok(p.y / p.screenH <= 0.16, `Amphi starts at ${(p.y / p.screenH).toFixed(2)} of the screen height`);
+  engine.dispose();
 });

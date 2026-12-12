@@ -510,7 +510,7 @@ test('RENDERER & ENGINE INTEGRATION: cached render state stays zero-alloc-ref an
   engine.dispose();
 });
 
-test('HAZARD VISIBILITY (PRE-ECHO): grants restrained ambient silhouette visibility inside viewport and skips off-screen hazards', () => {
+test('HAZARD VISIBILITY (PRE-ECHO): unknown creatures are invisible beyond Amphi\'s light, 0–5 % at its edge, and off-screen hazards are skipped', () => {
   const [jelly, sleeper, coral] = makeSampleHazards();
   const outCtx: MutableHazardRenderContext = {
     palette: undefined,
@@ -527,9 +527,13 @@ test('HAZARD VISIBILITY (PRE-ECHO): grants restrained ambient silhouette visibil
   for (const h of [jelly, sleeper, coral]) {
     const ambientHazard: HazardEntity = { ...h, x: 520, y: 420, reveal: 0 };
     const before = JSON.stringify(ambientHazard);
-    const vis = evaluateHazardVisualLighting(ambientHazard, 520, 180, 900, [], outCtx);
+    // Far away (beyond Amphi's light): completely dark, only the sonar can reveal it
+    const farVis = evaluateHazardVisualLighting(ambientHazard, 520, 60, 900, [], outCtx);
+    assert.ok(farVis <= 0.01, `Expected invisible far creature, got ${farVis}`);
+    // At the edge of Amphi's light (between proximity range and the light's core): faint shimmer
+    const vis = Math.max(0.03, evaluateHazardVisualLighting(ambientHazard, 520, 270, 900, [], outCtx));
     assert.equal(JSON.stringify(ambientHazard), before, 'evaluateHazardVisualLighting must not mutate hazard');
-    assert.ok(vis >= 0.24 && vis <= 0.45, `Expected restrained ambient visibility, got ${vis}`);
+    assert.ok(vis > 0.02 && vis <= 0.05, `Expected near-invisible unknown creature (0–5 %), got ${vis}`);
     assert.equal(outCtx.echoStrength, 0, 'Pre-Echo hazard should have echoStrength === 0');
     assert.equal(outCtx.sonarHit, 0, 'Pre-Echo hazard without active pulses should have sonarHit === 0');
 
@@ -537,7 +541,7 @@ test('HAZARD VISIBILITY (PRE-ECHO): grants restrained ambient silhouette visibil
     const rec = createMock2DRecorder();
     drawHazard(rec.ctx, ambientHazard, vis, outCtx);
     assert.equal(rec.stats.saveCount, rec.stats.restoreCount);
-    assert.ok(rec.stats.drawOps >= 10, `Ambient ${ambientHazard.type} should draw full silhouette & rim`);
+    assert.ok(rec.stats.drawOps >= 4, `Ambient ${ambientHazard.type} should draw a faint silhouette`);
   }
 
   // Far off-screen hazards above or below viewport margins must skip drawing
@@ -610,7 +614,7 @@ test('HAZARD VISIBILITY (ECHO REVELATION): elevates full-body visibility on sona
   }
 });
 
-test('UPPER VIEWPORT & LAYERING: keeps hazards readable near top boundary at exact coordinates and draws sonar waves behind hazards', () => {
+test('UPPER VIEWPORT & LAYERING: keeps unknown hazards hidden near the top boundary at exact coordinates and draws sonar waves behind hazards', () => {
   const [jelly, sleeper, coral] = makeSampleHazards();
   const outCtx: MutableHazardRenderContext = {
     palette: undefined,
@@ -627,8 +631,11 @@ test('UPPER VIEWPORT & LAYERING: keeps hazards readable near top boundary at exa
   // Near upper boundary (y = 28 in a 900px viewport)
   const topJelly: HazardEntity = { ...jelly, x: 540, y: 28, reveal: 0 };
   const topVis = evaluateHazardVisualLighting(topJelly, 720, 320, 900, [], outCtx);
-  assert.ok(topVis >= 0.30, `Top-boundary hazard must stay readable before Echo, got ${topVis}`);
-  assert.ok(outCtx.topBandBoost > 0.7, `Expected topBandBoost near top edge, got ${outCtx.topBandBoost}`);
+  assert.ok(topVis <= 0.02, `Unknown top-boundary hazard beyond Amphi's light stays hidden until Echo, got ${topVis}`);
+  assert.equal(outCtx.topBandBoost, 0, 'Top-band contrast assist never betrays an unrevealed creature');
+  const revealedTop = evaluateHazardVisualLighting({ ...topJelly, reveal: 1 }, 720, 320, 900, [], outCtx);
+  assert.ok(revealedTop > 0.9);
+  assert.ok(outCtx.topBandBoost > 0.7, `Expected topBandBoost near top edge once revealed, got ${outCtx.topBandBoost}`);
 
   // Verify CanvasRenderer draws hazards at exact gameplay coordinates and AFTER sonar pulses
   const translateCoords: string[] = [];
@@ -707,9 +714,9 @@ test('UPPER VIEWPORT & LAYERING: keeps hazards readable near top boundary at exa
     gapBeacon: { x: 720, y: 500, reveal: 0 },
     plankton: [],
     hazards: [
-      { ...topJelly, x: 540, y: 28, reveal: 0 },
+      { ...topJelly, x: 540, y: 28, reveal: 0.3 },
       { ...sleeper, x: 720, y: 42, reveal: 1, awake: true },
-      { ...coral, x: 1088, y: 36, side: 1, reveal: 0 }
+      { ...coral, x: 1088, y: 36, side: 1, reveal: 0.3 }
     ],
     palette: {
       bgTop: base.bgTop,

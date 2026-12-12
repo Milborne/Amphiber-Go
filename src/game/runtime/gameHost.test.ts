@@ -453,7 +453,7 @@ test('REACT MOUNT: index.html is a thin Vite entry document and App renders canv
   const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
   assert.equal(html.includes('<div id="root"></div>'), true, 'index.html must expose single React #root');
   assert.equal(html.includes('src="/src/main.tsx"'), true, 'index.html must boot /src/main.tsx');
-  assert.equal(html.includes('<title>Amphiber · Echo del Abismo</title>'), true, 'index.html must preserve Amphiber · Echo del Abismo title');
+  assert.equal(html.includes('<title>Amphiber: Echo del Abismo</title>'), true, 'index.html must carry the commercial game title');
   assert.equal(html.includes('<style>'), false, 'Game CSS must be moved out of index.html into src/index.css');
   assert.equal(html.includes('requestAnimationFrame'), false, 'Gameplay loop must not live inline in index.html');
 

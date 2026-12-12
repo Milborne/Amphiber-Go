@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Amphiber</string>
+    <string name="title_activity_main">Amphiber</string>
+    <string name="package_name">com.amphiber.echo</string>
+    <string name="custom_url_scheme">com.amphiber.echo</string>
+</resources>

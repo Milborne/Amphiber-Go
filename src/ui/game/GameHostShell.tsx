@@ -1,4 +1,3 @@
-import { Objective } from '../screens/Voyage';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { createGameHost, type GameHost, type GameHostOptions } from '../../game/runtime/gameHost';
 import {
@@ -6,13 +5,29 @@ import {
   type HudSnapshot,
   type LocaleCode
 } from '../../game/runtime/contracts';
-import { BIOMES, CONFIG, type UpgradeId } from '../../game/core/index';
+import { type UpgradeId } from '../../game/core/index';
+import { createDefaultHudSnapshot } from '../../game/runtime/gameEngine';
 import { BiomeToast } from '../components/BiomeToast';
 import { GameplayHud } from '../screens/GameplayHud';
 import { TitleScreen } from '../screens/TitleScreen';
 import { PauseModal } from '../screens/PauseModal';
 import { GameOverModal } from '../screens/GameOverModal';
 import { ResearchStationModal } from '../screens/ResearchStationModal';
+import { ControlZone } from '../hud/ControlZone';
+import { FlowBanner } from '../hud/FlowBanner';
+import { ActiveBonuses, PerkChoiceModal, SecretBanner } from '../hud/RunExtrasHud';
+import type { BonusId } from '../../game/content/bonuses';
+import type { GameEngineEvent } from '../../game/runtime/contracts';
+import { LocaleProvider, translate } from '../i18n';
+import { HudCenter } from '../hud/HudCenter';
+import { BIOMES } from '../../game/core/biomes';
+import { MenuPanels, type PanelId } from '../menu/Panels';
+import { useMeta } from '../menu/useMeta';
+import { useMonetization } from '../menu/useMonetization';
+import { PrivacyDialog } from '../menu/PrivacyDialog';
+import { AdLoadingOverlay } from '../components/AdLoadingOverlay';
+import { enterFullscreen } from '../../platform/fullscreen';
+import type { EvolutionId, GameModeId } from '../../game/meta/metaStore';
 
 export interface GameHostShellProps {
   /**
@@ -31,37 +46,7 @@ export interface GameHostShellProps {
   readonly onHostReady?: (host: GameHost) => void;
 }
 
-const INITIAL_HUD_SNAPSHOT: HudSnapshot = {
-  mode: 'title',
-  depth: 0,
-  biomeId: BIOMES[0].id,
-  biomeName: BIOMES[0].name,
-  biomeIndex: 0,
-  score: 0,
-  energy: CONFIG.MAX_ENERGY,
-  energyGhost: CONFIG.MAX_ENERGY,
-  maxEnergy: CONFIG.MAX_ENERGY,
-  isBlind: false,
-  isCharging: false,
-  chargeRatio: 0,
-  lives: CONFIG.MAX_LIVES,
-  maxLives: CONFIG.MAX_LIVES,
-  planktonCount: 0,
-  planktonBank: 0,
-  stealthStreak: 1,
-  bestDepth: 0,
-  muted: false,
-  upgrades: { sonar: 0, regen: 0, armor: 0 },
-  tutorialVisible: false,
-  biomeToast: {
-    visible: false,
-    depthLabel: '500 m',
-    biomeName: BIOMES[1].name
-  },
-  shopReturnMode: 'title',
-  hasAffordableUpgrade: false,
-  lastRun: null
-};
+const INITIAL_HUD_SNAPSHOT: HudSnapshot = createDefaultHudSnapshot();
 
 /**
  * Isolated memoized Canvas surface that never rerenders when React UI snapshots update.
@@ -149,6 +134,9 @@ const GameUiOverlay = memo(function GameUiOverlay({
   }, [activeHost]);
 
   const handleStartDive = useCallback(() => {
+    const engine = hostRef.current?.getEngine();
+    if (engine?.isActionLocked()) return;
+    if (engine?.getMetaStore()?.get().settings.fullscreen) enterFullscreen();
     hostRef.current?.startDive(true);
   }, [hostRef]);
 
@@ -187,17 +175,88 @@ const GameUiOverlay = memo(function GameUiOverlay({
     hostRef.current?.toggleMute(true);
   }, [hostRef]);
 
+  const handleAbility = useCallback(() => {
+    hostRef.current?.getEngine()?.activateAbility();
+  }, [hostRef]);
+  const handleSonarDown = useCallback(() => {
+    hostRef.current?.getEngine()?.beginSonarButton();
+  }, [hostRef]);
+  const handleSonarUp = useCallback(() => {
+    hostRef.current?.getEngine()?.endSonarButton();
+  }, [hostRef]);
+
+  const handleChoosePerk = useCallback(
+    (id: BonusId) => {
+      hostRef.current?.getEngine()?.choosePerk(id);
+    },
+    [hostRef]
+  );
+  const subscribeGameEvents = useCallback(
+    (listener: (e: GameEngineEvent) => void) => activeHost?.subscribeEvents(listener),
+    [activeHost]
+  );
+  const isPlaying = snapshot.mode === 'playing';
+  const engine = activeHost?.getEngine() ?? null;
+  const meta = useMeta(engine);
+  const [panel, setPanel] = useState<PanelId | null>(null);
+  const locale = snapshot.settings.locale;
+  const biomeLabel = translate(locale, `biome.${snapshot.biomeIndex}`);
+  const handleContinue = useCallback(() => {
+    hostRef.current?.getEngine()?.resumeCheckpoint(true);
+  }, [hostRef]);
+  const handleSelectMode = useCallback((m: GameModeId) => hostRef.current?.getEngine()?.selectMode(m), [hostRef]);
+  const handleSelectEvolution = useCallback((id: EvolutionId) => {
+    hostRef.current?.getEngine()?.selectEvolution(id);
+  }, [hostRef]);
+  const handleClosePanel = useCallback(() => setPanel(null), []);
+  const handleShowcaseSlot = useCallback((y: number) => hostRef.current?.getEngine()?.setTitleShowcaseY(y), [hostRef]);
+  const handleOpenSettingsFromPause = useCallback(() => setPanel('settings'), []);
+  const money = useMonetization(engine);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [rewardedFor, setRewardedFor] = useState<object | null>(null);
+  const handleBuyPremium = useCallback(() => void money.buy('pass_premium_s1'), [money]);
+  const handleRestore = useCallback(() => void money.restore(), [money]);
+  const handlePrivacy = useCallback(() => setPrivacyOpen(true), []);
+  const lastRewards = snapshot.rewards;
+  const handleRewarded = useCallback(() => {
+    if (!lastRewards) return;
+    void money.rewardedDoublePearls(lastRewards.pearls).then((ok) => {
+      if (ok) setRewardedFor(lastRewards);
+    });
+  }, [money, lastRewards]);
+
   return (
-    <>
+    <LocaleProvider locale={snapshot.settings.locale}>
+      <HudCenter playing={isPlaying} depth={snapshot.depth} biomeIndex={snapshot.biomeIndex} boss={snapshot.boss} timeLeft={snapshot.timeLeft} />
+      <ActiveBonuses run={snapshot.run} playing={isPlaying} />
+      <SecretBanner run={snapshot.run} playing={isPlaying} subscribe={subscribeGameEvents} />
+      <PerkChoiceModal offers={isPlaying ? snapshot.run.offers : null} perks={snapshot.run.perks} onChoose={handleChoosePerk} />
+      <FlowBanner
+        playing={snapshot.mode === 'playing'}
+        phase={snapshot.flow.phase}
+        next={snapshot.flow.next}
+        event={snapshot.flow.event}
+      />
+      <ControlZone
+        handedness={snapshot.settings.handedness}
+        visible={snapshot.settings.showControlZone}
+        abilityKind={snapshot.abilityKind}
+        abilityCharge={snapshot.abilityCharge}
+        abilityReady={snapshot.abilityReady}
+        isCharging={snapshot.isCharging}
+        chargeRatio={snapshot.chargeRatio}
+        onAbility={handleAbility}
+        onSonarDown={handleSonarDown}
+        onSonarUp={handleSonarUp}
+      />
       <BiomeToast
         visible={snapshot.biomeToast.visible}
         depthLabel={snapshot.biomeToast.depthLabel}
-        biomeName={snapshot.biomeToast.biomeName}
+        biomeName={biomeLabel}
       />
-      <Objective snapshot={snapshot}/>
       <GameplayHud
         depth={snapshot.depth}
-        biomeName={snapshot.biomeName}
+        biomeName={biomeLabel}
         score={snapshot.score}
         stealthStreak={snapshot.stealthStreak}
         bestDepth={snapshot.bestDepth}
@@ -220,12 +279,20 @@ const GameUiOverlay = memo(function GameUiOverlay({
         planktonBank={snapshot.planktonBank}
         hasAffordableUpgrade={snapshot.hasAffordableUpgrade}
         muted={snapshot.muted}
+        meta={meta}
         onStartDive={handleStartDive}
         onOpenShop={handleOpenShopFromTitle}
         onToggleMute={handleToggleMute}
+        onContinue={handleContinue}
+        onSelectMode={handleSelectMode}
+        onSelectEvolution={handleSelectEvolution}
+        onOpenPanel={setPanel}
+        onShowcaseSlot={handleShowcaseSlot}
       />
       <PauseModal
-        biomeName={snapshot.biomeName}
+        onSettings={handleOpenSettingsFromPause}
+        perks={snapshot.run.perks}
+        biomeName={biomeLabel}
         depth={snapshot.depth}
         onResume={handleResume}
         onRestart={handleStartDive}
@@ -237,6 +304,12 @@ const GameUiOverlay = memo(function GameUiOverlay({
         bestDepth={snapshot.bestDepth}
         planktonBank={snapshot.planktonBank}
         hasAffordableUpgrade={snapshot.hasAffordableUpgrade}
+        rewards={snapshot.rewards}
+        onRewardedBonus={money.provider.supportsAds ? handleRewarded : null}
+        rewardedClaimed={rewardedFor !== null && rewardedFor === snapshot.rewards}
+        biomeLabel={snapshot.lastRun ? translate(locale, `biome.${Math.max(0, BIOMES.findIndex((b) => b.id === snapshot.lastRun!.biomeId))}`) : undefined}
+        runMode={snapshot.runMode}
+        completed={snapshot.completed}
         onRestart={handleStartDive}
         onOpenShop={handleOpenShopFromGameOver}
         onReturnToTitle={handleReturnToTitle}
@@ -250,7 +323,23 @@ const GameUiOverlay = memo(function GameUiOverlay({
         onClose={handleCloseShop}
         onDiveNow={handleStartDive}
       />
-    </>
+      <MenuPanels
+        panel={panel}
+        meta={meta}
+        engine={engine}
+        onClose={handleClosePanel}
+        onBuyPremium={money.provider.supportsPurchases ? handleBuyPremium : undefined}
+        onPrivacy={handlePrivacy}
+        onRestore={money.provider.supportsPurchases ? handleRestore : undefined}
+      />
+      <PrivacyDialog open={privacyOpen} meta={meta} api={money} onClose={() => setPrivacyOpen(false)} />
+      <AdLoadingOverlay visible={money.adLoading} />
+      {money.message && (
+        <div className="run-toast rt-ok" role="status" onAnimationEnd={money.clearMessage}>
+          <div className="rt-title">{translate(locale, money.message)}</div>
+        </div>
+      )}
+    </LocaleProvider>
   );
 });
 

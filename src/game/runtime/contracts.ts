@@ -1,7 +1,16 @@
+import type { BossId } from '../systems/bosses';
+import type { RunRewards } from '../meta/progression';
+import type { GameModeId } from '../meta/metaStore';
+import type { ExtrasEvent, RunExtrasSnapshot } from '../systems/runExtras';
 import type { BiomeId, UpgradeId, UpgradeLevels } from '../core/types';
 import type { GameMode } from '../input/inputController';
 import type { SoundEngine, SoundEngineOptions } from '../../audio/soundEngine';
 import type { SaveManager, SaveManagerOptions } from '../../platform/saveManager';
+import type { GameEngine } from './gameEngine';
+import type { MetaStore, MetaStoreOptions } from '../meta/metaStore';
+import type { EvolutionId, MetaSettings } from '../meta/metaStore';
+import type { AbilityKind } from '../content/evolutions';
+import type { FlowDirection, FlowEventKind } from '../core/flow';
 
 export type { GameMode };
 
@@ -37,7 +46,6 @@ export interface BiomeToastSnapshot {
  * Summary of the most recently completed dive for the Game Over screen.
  */
 export interface RunSummarySnapshot {
-  readonly reward?: ReturnType<typeof import('../core/campaign').settle>;
   readonly depth: number;
   readonly score: number;
   readonly bestDepth: number;
@@ -54,8 +62,6 @@ export interface RunSummarySnapshot {
  * display values change and subject to throttling.
  */
 export interface HudSnapshot {
-  readonly boss?: boolean;
-  readonly seconds?: number;
   readonly mode: GameMode;
   readonly depth: number;
   readonly biomeId: BiomeId;
@@ -81,6 +87,47 @@ export interface HudSnapshot {
   readonly shopReturnMode: 'title' | 'gameover';
   readonly hasAffordableUpgrade: boolean;
   readonly lastRun: RunSummarySnapshot | null;
+  /** Selected / active evolution. */
+  readonly evolution: EvolutionId;
+  readonly abilityKind: AbilityKind;
+  /** Special ability charge 0..1 (quantized to 0.05). */
+  readonly abilityCharge: number;
+  readonly abilityReady: boolean;
+  readonly shieldActive: boolean;
+  /** Persisted player settings (control layout, volumes, locale, quality). */
+  readonly settings: Readonly<MetaSettings>;
+  /** Multidirectional current state for HUD warnings. */
+  readonly flow: {
+    readonly dir: FlowDirection;
+    readonly phase: 'stable' | 'warning' | 'turning';
+    readonly next: FlowDirection;
+    readonly event: FlowEventKind;
+  };
+  /** Roguelite run state: perks, timed bonuses, pending draft, active secret zone. */
+  readonly run: RunExtrasSnapshot;
+  /** Mode of the current / last dive. */
+  readonly runMode: GameModeId;
+  /** Seconds left in time-limited modes, else null. */
+  readonly timeLeft: number | null;
+  readonly boss: {
+    readonly id: BossId;
+    readonly hp: number;
+    readonly maxHp: number;
+    readonly phase: number;
+    readonly exposed: boolean;
+  } | null;
+  /** Rewards of the last finished run (results screen). */
+  readonly rewards: RunRewards | null;
+  /** Mode objective reached in the current / last run. */
+  readonly completed: boolean;
+  readonly account: {
+    readonly level: number;
+    readonly xpInto: number;
+    readonly xpNeed: number;
+    readonly pearls: number;
+    readonly mode: GameModeId;
+    readonly checkpointDepth: number | null;
+  };
 }
 
 /**
@@ -142,12 +189,30 @@ export type GameEngineEvent =
       readonly milestoneMeters: number;
     }
   | {
+      readonly type: 'flowWarning';
+      readonly from: FlowDirection;
+      readonly to: FlowDirection;
+      readonly depth: number;
+    }
+  | {
+      readonly type: 'flowShift';
+      readonly dir: FlowDirection;
+      readonly event: FlowEventKind;
+      readonly depth: number;
+      readonly paceKey: string;
+    }
+  | {
       readonly type: 'abilityActivated';
       readonly abilityId: AbilityId;
       readonly chargeRatio: number;
       readonly energyCost: number;
       readonly depth: number;
-    };
+    }
+  | ExtrasEvent
+  | { readonly type: 'bossSpawn'; readonly bossId: BossId; readonly hp: number }
+  | { readonly type: 'bossPhase'; readonly bossId: BossId; readonly phase: number }
+  | { readonly type: 'bossDefeated'; readonly bossId: BossId }
+  | { readonly type: 'bossRetreat'; readonly bossId: BossId };
 
 export type HudSnapshotListener = (snapshot: HudSnapshot) => void;
 export type GameEngineEventListener = (event: GameEngineEvent) => void;
@@ -192,6 +257,7 @@ export interface GameRuntimeOptions {
   readonly createSoundEngine?: (options?: SoundEngineOptions) => SoundEngine;
   readonly onSnapshot?: HudSnapshotListener;
   readonly onEvent?: GameEngineEventListener;
+  readonly createMetaStore?: (options?: MetaStoreOptions) => MetaStore;
 }
 
 /**
@@ -219,4 +285,6 @@ export interface LegacyGameRuntime {
   buyUpgrade(upgradeId: UpgradeId): boolean;
   toggleMute(fromUserGesture?: boolean): boolean;
   getDiagnostics(): RuntimeDiagnostics;
+  /** Direct access to the simulation engine for extended commands (abilities, settings, modes, perks). */
+  getEngine(): GameEngine | null;
 }

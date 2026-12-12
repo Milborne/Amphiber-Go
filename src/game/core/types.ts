@@ -1,6 +1,8 @@
 export type RgbTuple = readonly [number, number, number];
 
-export type BiomeId = 'reef' | 'kelp' | 'rift' | 'abyss' | 'crystal' | 'city';
+export type BiomeId = 'reef' | 'kelp' | 'rift' | 'abyss' | 'crystal' | 'city' | 'lair';
+
+export type BiomeParticleStyle = 'bubbles' | 'spores' | 'embers' | 'motes' | 'shards' | 'sparks' | 'void';
 
 export interface BiomeDefinition {
   readonly id: BiomeId;
@@ -14,6 +16,10 @@ export interface BiomeDefinition {
   readonly currentColor: RgbTuple;
   readonly droneFreq: number;
   readonly droneFilter: number;
+  /** Base darkness of the biome (0 = bright, 1 = pitch black) before depth scaling. */
+  readonly darkness: number;
+  readonly particleStyle: BiomeParticleStyle;
+  readonly musicBpm: number;
 }
 
 export interface GameConfig {
@@ -35,6 +41,7 @@ export interface GameConfig {
   readonly DEFEAT_BEAT_DURATION: number;
   readonly PIXELS_PER_METER: number;
   readonly BASE_SCROLL_SPEED: number;
+  readonly CAMERA_ZOOM: number;
   readonly MAX_SCROLL_SPEED: number;
   readonly BIOME_INTERVAL_METERS: number;
   readonly SLICE_HEIGHT: number;
@@ -136,6 +143,20 @@ export interface TunnelSample {
 
 export type HazardType = 'jellyfish' | 'sleeper' | 'coral';
 
+/** Nine additional sound-reactive creature families (12 total with the classic three). */
+export type CreatureType =
+  | 'angler'
+  | 'eel'
+  | 'puffer'
+  | 'squid'
+  | 'shrimp'
+  | 'ray'
+  | 'stalker'
+  | 'wraith'
+  | 'sentinel';
+
+export type EnemyFamily = HazardType | CreatureType;
+
 export interface HazardReactionInput {
   readonly type: HazardType | string;
   readonly x: number;
@@ -190,7 +211,6 @@ export interface PlayerState {
 }
 
 export interface PlayerMovementInput {
-  readonly acceleration?: number;
   readonly kx: number;
   readonly ky: number;
   readonly pointerActive: boolean;
@@ -200,6 +220,10 @@ export interface PlayerMovementInput {
   readonly currentForceX: number;
   readonly viewW: number;
   readonly viewH: number;
+  /** Optional acceleration multiplier (evolution / bonuses). Defaults to 1. */
+  readonly accelMult?: number;
+  /** Optional lateral/vertical current force on the canonical Y axis. */
+  readonly currentForceY?: number;
 }
 
 export interface PlayerMovementStepResult {

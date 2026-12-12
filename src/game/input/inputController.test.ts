@@ -369,3 +369,45 @@ test('prevents unintended charged pulses when energy is below threshold or non-p
   assert.equal(accepted, false);
   assert.equal(s.pressActive, false);
 });
+
+test('P5 LATCHED ECHO: a quick tap on the sonar button charges hands-free while swiping, second tap fires', () => {
+  const { controller, pulses } = createHarness('playing');
+  controller.beginSonarButton();
+  controller.step(0.05, 100);
+  controller.endSonarButton(); // quick tap → latch
+  assert.equal(pulses.length, 0, 'A quick tap must not fire a quick echo: it starts a charge');
+  // The player keeps swimming with a drag while the charge fills
+  controller.handlePointerDown({ pointerId: 4, pointerType: 'touch', x: 100, y: 500 });
+  for (let i = 0; i < 40; i++) {
+    controller.handlePointerMove({ pointerId: 4, pointerType: 'touch', x: 100 + i * 6, y: 500 });
+    controller.step(1 / 60, 100);
+  }
+  const s = controller.getState();
+  assert.equal(s.charging, true, 'Charge keeps filling while dragging');
+  assert.ok(s.chargeRatio > 0.5);
+  controller.handlePointerUp({ pointerId: 4 });
+  assert.equal(pulses.length, 0, 'Releasing the swipe finger does not fire the latched echo');
+  controller.beginSonarButton(); // second tap → fire
+  controller.endSonarButton();
+  assert.equal(pulses.length, 1);
+  assert.ok(pulses[0] > 0.5, 'Latched echo fires charged');
+  assert.equal(controller.getState().buttonLatched, false);
+});
+
+test('P5 LATCHED ECHO: fires by itself after staying fully charged', () => {
+  const { controller, pulses } = createHarness('playing');
+  controller.beginSonarButton();
+  controller.endSonarButton();
+  for (let i = 0; i < 60 * 3; i++) controller.step(1 / 60, 100);
+  assert.equal(pulses.length, 1);
+  assert.equal(pulses[0], 1);
+});
+
+test('P5 HOLD STILL WORKS: holding the sonar button and releasing fires a charged echo', () => {
+  const { controller, pulses } = createHarness('playing');
+  controller.beginSonarButton();
+  for (let i = 0; i < 60; i++) controller.step(1 / 60, 100);
+  controller.endSonarButton();
+  assert.equal(pulses.length, 1);
+  assert.ok(pulses[0] > 0.9);
+});

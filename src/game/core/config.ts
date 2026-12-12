@@ -21,7 +21,9 @@ export const CONFIG: Readonly<GameConfig> = Object.freeze({
   BASE_SCROLL_SPEED: 205,
   MAX_SCROLL_SPEED: 385,
   BIOME_INTERVAL_METERS: 500,
-  SLICE_HEIGHT: 44
+  SLICE_HEIGHT: 44,
+  /** Camera scale: < 1 shows more of the abyss (0.8 → 25 % more reaction distance). */
+  CAMERA_ZOOM: 0.8
 });
 
 export const PLAYER_PHYSICS: Readonly<PlayerPhysicsConfig> = Object.freeze({
@@ -36,8 +38,8 @@ export const PLAYER_PHYSICS: Readonly<PlayerPhysicsConfig> = Object.freeze({
   CURRENT_FORCE_MULT: 3.1,
   WATER_DRAG_RATE: 5.4,
   PLAYER_MARGIN_X: 18,
-  PLAYER_MIN_Y_RATIO: 0.14,
-  PLAYER_MAX_Y_RATIO: 0.80,
+  PLAYER_MIN_Y_RATIO: 0.07,
+  PLAYER_MAX_Y_RATIO: 0.9,
   ANGLE_FORWARD_BIAS: 110,
   ANGLE_LERP_RATE: 10,
   SQUASH_LERP_RATE: 10,

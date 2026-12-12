@@ -1,38 +1,49 @@
 {
-  "name": "amphiber-go",
+  "name": "amphiber-echo-del-abismo",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
-    "offline": "npm run build && node scripts/offline.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "test": "node --import tsx --test src/**/*.test.ts src/**/**/*.test.ts",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "tsx --test \"src/**/*.test.ts\"",
+    "build:web": "vite build --mode web",
+    "build:itch": "vite build --mode itch --outDir dist-itch && node scripts/zip-dist.mjs dist-itch release/amphiber-itch-html5.zip",
+    "build:android": "vite build --mode android && cap sync android",
+    "android:apk": "npm run build:android && cd android && ./gradlew assembleDebug",
+    "android:aab": "npm run build:android && cd android && ./gradlew bundleRelease",
+    "check": "tsc --noEmit && npm test",
+    "offline": "vite build --mode itch --outDir dist-offline && node scripts/offline.mjs dist-offline"
   },
   "dependencies": {
-    "@google/genai": "^2.4.0",
+    "@capacitor-community/admob": "^9.0.0",
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/splash-screen": "^9.0.2",
+    "@capgo/native-purchases": "^9.0.1",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
-    "lucide-react": "^0.546.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
-    "vite": "^8.3.0",
-    "express": "^4.21.2",
-    "dotenv": "^17.2.3",
-    "motion": "^12.23.24"
+    "vite": "^8.3.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
-    "esbuild": "^0.28.0",
+    "esbuild": "^0.27.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
