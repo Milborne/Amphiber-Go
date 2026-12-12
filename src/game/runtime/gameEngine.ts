@@ -1,6 +1,9 @@
+import { DEFAULT_SETTINGS } from '../meta/metaStore';
+import { deepEqual } from './deepEqual';
 import {
   BIOMES,
   CONFIG,
+  PLAYER_PHYSICS,
   AmphiberCore,
   createPlayerState,
   stepPlayerMovement,
@@ -44,6 +47,9 @@ import type {
   GapBeaconState,
   MarineSnowParticle
 } from '../../render/canvasRenderer';
+import { MetaStore, type MetaProfile, type MetaSettings, type MetaStoreOptions, type EvolutionId } from '../meta/metaStore';
+import { EVOLUTIONS, type AbilityKind } from '../content/evolutions';
+import { Haptics, type HapticPattern } from '../../platform/haptics';
 import type {
   GameEngineEvent,
   GameEngineEventListener,
@@ -90,7 +96,13 @@ export function createDefaultHudSnapshot(): HudSnapshot {
     },
     shopReturnMode: 'title',
     hasAffordableUpgrade: false,
-    lastRun: null
+    lastRun: null,
+    evolution: 'larva',
+    abilityKind: 'prism_echo',
+    abilityCharge: 1,
+    abilityReady: true,
+    shieldActive: false,
+    settings: DEFAULT_SETTINGS
   };
 }
 
@@ -104,6 +116,8 @@ export interface GameEngineOptions {
   readonly onEvent?: GameEngineEventListener;
   readonly onModeChange?: (nextMode: GameMode, previousMode: GameMode) => void;
   readonly onSeedChange?: (seed: number) => void;
+  readonly createMetaStore?: (options?: MetaStoreOptions) => MetaStore;
+  readonly haptics?: Haptics;
 }
 
 export interface GameEngineInitOptions {
@@ -157,6 +171,19 @@ interface InternalSimulationState {
   plankton: PlanktonEntity[];
   currents: CurrentEntity[];
   gapBeacon: GapBeaconState;
+  /** Relative-steering target in canonical (simulation) space. */
+  steerTargetX: number;
+  steerTargetY: number;
+  steerTargetActive: boolean;
+  /** Visual camera rotation (radians) mapping canonical space onto the screen. */
+  camAngle: number;
+  evolution: EvolutionId;
+  abilityCharge: number;
+  shieldTimer: number;
+  dashTimer: number;
+  dashVx: number;
+  dashVy: number;
+  abilityFlash: number;
 }
 
 interface BestRecord {
@@ -188,6 +215,9 @@ export class GameEngine {
   private readonly createSoundEngineFn: (options?: SoundEngineOptions) => SoundEngine;
   private readonly onModeChangeCb?: (nextMode: GameMode, previousMode: GameMode) => void;
   private readonly onSeedChangeCb?: (seed: number) => void;
+  private readonly createMetaStoreFn: (options?: MetaStoreOptions) => MetaStore;
+  private readonly haptics: Haptics;
+  private metaStore: MetaStore | null = null;
 
   private readonly snapshotListeners = new Set<HudSnapshotListener>();
   private readonly eventListeners = new Set<GameEngineEventListener>();
@@ -255,6 +285,8 @@ export class GameEngine {
     this.createSoundEngineFn = options.createSoundEngine ?? ((opts) => new SoundEngine(opts));
     this.onModeChangeCb = options.onModeChange;
     this.onSeedChangeCb = options.onSeedChange;
+    this.createMetaStoreFn = options.createMetaStore ?? ((opts) => new MetaStore(opts));
+    this.haptics = options.haptics ?? new Haptics(this.nowFn);
 
     if (typeof options.onSnapshot === 'function') {
       this.snapshotListeners.add(options.onSnapshot);
@@ -284,6 +316,7 @@ export class GameEngine {
     this.saveManager = this.createSaveManagerFn();
     this.saveManagerCreateCount++;
     const initialProfile = this.saveManager.getProfile();
+    this.metaStore = this.createMetaStoreFn();
 
     // Procedural Web Audio engine
     const sm = this.saveManager;
@@ -350,7 +383,18 @@ export class GameEngine {
       hazards: [],
       plankton: [],
       currents: [],
-      gapBeacon: { x: 0, y: 0, reveal: 0 }
+      gapBeacon: { x: 0, y: 0, reveal: 0 },
+      steerTargetX: this.viewW * 0.5,
+      steerTargetY: this.viewH * 0.34,
+      steerTargetActive: false,
+      camAngle: 0,
+      evolution: this.metaStore.get().selection.evolution,
+      abilityCharge: 1,
+      shieldTimer: 0,
+      dashTimer: 0,
+      dashVx: 0,
+      dashVy: 0,
+      abilityFlash: 0
     };
 
     this.inputController = new InputController({
@@ -368,9 +412,11 @@ export class GameEngine {
       },
       onRestart: () => this.startDive(),
       onStartDive: () => this.startDive(),
-      onCloseShop: () => this.closeResearchStation()
+      onCloseShop: () => this.closeResearchStation(),
+      onAbility: () => this.activateAbility()
     });
     this.input = this.inputController.getState();
+    this.applySettings(this.metaStore.get().settings);
 
     this.renderFrameCache = {
       mode: this.state.mode,
@@ -627,7 +673,7 @@ export class GameEngine {
     this.state.invulnTimer = 0;
     this.state.trauma = 0;
     this.state.stealthStreak = 1;
-    this.state.lives = mods.maxLives;
+    this.state.lives = this.getRunMaxLives();
     this.state.energy = CONFIG.MAX_ENERGY;
     this.state.energyGhost = CONFIG.MAX_ENERGY;
     this.state.biomeIdx = 0;
@@ -957,18 +1003,60 @@ export class GameEngine {
       }
     }
 
+    // Relative steering: finger displacement moves a target that Amphi follows with inertia.
+    // Amphi never chases the absolute finger position, so the finger never covers the action.
+    const steer = this.inputController.consumeSteerDelta();
+    if (this.inputController.isSteering()) {
+      if (!state.steerTargetActive) {
+        state.steerTargetActive = true;
+        state.steerTargetX = state.player.x;
+        state.steerTargetY = state.player.y;
+      }
+      if (steer.dx !== 0 || steer.dy !== 0) {
+        // Screen-space displacement → canonical simulation space (inverse camera rotation)
+        const ca = Math.cos(-state.camAngle);
+        const sa = Math.sin(-state.camAngle);
+        state.steerTargetX += steer.dx * ca - steer.dy * sa;
+        state.steerTargetY += steer.dx * sa + steer.dy * ca;
+      }
+      state.steerTargetX = AmphiberCore.clamp(
+        state.steerTargetX,
+        PLAYER_PHYSICS.PLAYER_MARGIN_X,
+        this.viewW - PLAYER_PHYSICS.PLAYER_MARGIN_X
+      );
+      state.steerTargetY = AmphiberCore.clamp(
+        state.steerTargetY,
+        this.viewH * PLAYER_PHYSICS.PLAYER_MIN_Y_RATIO,
+        this.viewH * PLAYER_PHYSICS.PLAYER_MAX_Y_RATIO
+      );
+    } else {
+      state.steerTargetActive = false;
+    }
+
+    // Keyboard axes are screen-relative; rotate into canonical space as well
+    let ckx = kx;
+    let cky = ky;
+    if (state.camAngle !== 0 && (kx !== 0 || ky !== 0)) {
+      const ca = Math.cos(-state.camAngle);
+      const sa = Math.sin(-state.camAngle);
+      ckx = kx * ca - ky * sa;
+      cky = kx * sa + ky * ca;
+    }
+
+    const evo = EVOLUTIONS[state.evolution];
     const moved = stepPlayerMovement(
       state.player,
       {
-        kx,
-        ky,
-        pointerActive: this.input.pointerActive,
-        pointerIsTouch: this.input.pointerIsTouch,
-        pointerX: this.input.pointerX,
-        pointerY: this.input.pointerY,
+        kx: ckx,
+        ky: cky,
+        pointerActive: state.steerTargetActive,
+        pointerIsTouch: false,
+        pointerX: state.steerTargetX,
+        pointerY: state.steerTargetY,
         currentForceX,
         viewW: this.viewW,
-        viewH: this.viewH
+        viewH: this.viewH,
+        accelMult: evo.speedMult
       },
       dt
     );
@@ -979,6 +1067,8 @@ export class GameEngine {
     state.player.angle = moved.angle;
     state.player.squashX = moved.squashX;
     state.player.squashY = moved.squashY;
+
+    this.stepAbility(dt);
 
     // Creature luminous trail particles
     state.player.trailTimer -= dt;
@@ -1116,6 +1206,13 @@ export class GameEngine {
       h.phase += dt * 2.6;
       if (h.reveal > 0) h.reveal = Math.max(0, h.reveal - dt / (h.revealDur || 2.8));
 
+      // Stunned creatures (Prism Echo) drift harmlessly until they recover
+      if (h.stun !== undefined && h.stun > 0) {
+        h.stun = Math.max(0, h.stun - dt);
+        if (h.y < -80 || h.y > this.viewH + 220) state.hazards.splice(i, 1);
+        continue;
+      }
+
       if (h.type === 'jellyfish') {
         h.targetY -= scrollDy;
         if (h.telegraph > 0) {
@@ -1218,6 +1315,169 @@ export class GameEngine {
     this.publishSnapshot(discreteUiTransition);
   }
 
+  /* =====================================================================
+     SETTINGS, META & SPECIAL ABILITIES
+     ===================================================================== */
+
+  getMetaStore(): MetaStore | null {
+    return this.metaStore;
+  }
+
+  getMeta(): Readonly<MetaProfile> | null {
+    return this.metaStore ? this.metaStore.get() : null;
+  }
+
+  /** Applies persisted player settings to input, audio and haptics subsystems. */
+  applySettings(settings: Readonly<MetaSettings>): void {
+    this.inputController?.setSteerSettings(settings.sensitivity, settings.deadzone);
+    this.haptics.setEnabled(settings.vibration);
+    if (this.audio && typeof (this.audio as unknown as { setSfxVolume?: (v: number) => void }).setSfxVolume === 'function') {
+      (this.audio as unknown as { setSfxVolume: (v: number) => void }).setSfxVolume(settings.sfxVolume);
+    }
+  }
+
+  updateSettings(patch: Partial<MetaSettings>): void {
+    if (!this.metaStore || this.disposed) return;
+    const next = this.metaStore.updateSettings(patch);
+    this.applySettings(next.settings);
+    this.publishSnapshot(true);
+  }
+
+  /** Selects the evolution used for the next dive (must be unlocked). */
+  selectEvolution(id: EvolutionId): boolean {
+    if (!this.metaStore || !this.state || this.disposed) return false;
+    if (!this.metaStore.get().unlocks.evolutions.includes(id)) return false;
+    this.metaStore.update((d) => {
+      d.selection.evolution = id;
+    });
+    if (this.state.mode !== 'playing' && this.state.mode !== 'paused') {
+      this.state.evolution = id;
+      this.state.lives = this.getRunMaxLives();
+    }
+    this.publishSnapshot(true);
+    return true;
+  }
+
+  beginSonarButton(): void {
+    this.inputController?.beginSonarButton();
+  }
+
+  endSonarButton(): void {
+    this.inputController?.endSonarButton();
+  }
+
+  /** Maximum lives for the current run: research armor + evolution modifier (min 1). */
+  protected getRunMaxLives(): number {
+    if (!this.stationData) return CONFIG.MAX_LIVES;
+    const mods = AmphiberCore.getUpgradeModifiers(this.stationData.upgrades);
+    const evo = this.state ? EVOLUTIONS[this.state.evolution] : EVOLUTIONS.larva;
+    return Math.max(1, mods.maxLives + evo.bonusLives + this.getExtraLives());
+  }
+
+  /** Extension hook for run-scoped extra lives (roguelite perks). */
+  protected getExtraLives(): number {
+    return 0;
+  }
+
+  protected vibrate(pattern: HapticPattern, minGapMs = 90): void {
+    this.haptics.pulse(pattern, minGapMs);
+  }
+
+  getAbilityKind(): AbilityKind {
+    return EVOLUTIONS[this.state ? this.state.evolution : 'larva'].ability;
+  }
+
+  /** Activates the evolution's special ability when fully charged. Returns true on success. */
+  activateAbility(): boolean {
+    const state = this.state;
+    if (!state || !this.pools || !this.audio || !this.stationData || this.disposed) return false;
+    if (state.mode !== 'playing' || state.pendingGameOver) return false;
+    if (state.abilityCharge < 1) {
+      this.audio.playEmptyClick();
+      return false;
+    }
+    const evo = EVOLUTIONS[state.evolution];
+    state.abilityCharge = 0;
+    state.abilityFlash = 1;
+    const p = state.player;
+    if (evo.ability === 'prism_echo') {
+      const minDim = Math.min(this.viewW, this.viewH);
+      this.spawnPulseWave(p.x, p.y, minDim * 0.95, 420, 5.2, true, false, [255, 236, 140]);
+      for (let i = 0; i < state.hazards.length; i++) {
+        const h = state.hazards[i];
+        if (Math.hypot(h.x - p.x, h.y - p.y) < minDim * 0.42) {
+          h.stun = 2.4;
+          h.reveal = 1;
+        }
+      }
+      this.audio.playSonarPing(1);
+    } else if (evo.ability === 'nacre_shield') {
+      state.shieldTimer = 3.6;
+      this.audio.playUpgrade();
+    } else {
+      // Phantom dash in the current swim direction (or straight down the current)
+      const sp = Math.hypot(p.vx, p.vy);
+      const dirX = sp > 30 ? p.vx / sp : 0;
+      const dirY = sp > 30 ? p.vy / sp : 1;
+      state.dashTimer = 0.42;
+      state.dashVx = dirX * 720;
+      state.dashVy = dirY * 520;
+      this.audio.playSonarPing(0.4);
+    }
+    for (let i = 0; i < 18; i++) {
+      const ang = (i / 18) * Math.PI * 2;
+      this.pools.particles.spawn(
+        p.x, p.y, Math.cos(ang) * 150, Math.sin(ang) * 150, 2.4, 0.6,
+        evo.bodyRgb, 0.92
+      );
+    }
+    this.vibrate('light', 0);
+    this.emitEvent({
+      type: 'abilityActivated',
+      abilityId: evo.ability,
+      chargeRatio: 1,
+      energyCost: 0,
+      depth: Math.floor(state.depthMeters)
+    });
+    this.publishSnapshot(true);
+    return true;
+  }
+
+  private stepAbility(dt: number): void {
+    const state = this.state;
+    if (!state) return;
+    const evo = EVOLUTIONS[state.evolution];
+    const before = state.abilityCharge;
+    state.abilityCharge = Math.min(1, state.abilityCharge + (dt / evo.abilityCooldown) * this.getAbilityRechargeMult());
+    if (before < 1 && state.abilityCharge >= 1) this.publishSnapshot(true);
+    if (state.abilityFlash > 0) state.abilityFlash = Math.max(0, state.abilityFlash - dt * 2.2);
+    if (state.shieldTimer > 0) state.shieldTimer = Math.max(0, state.shieldTimer - dt);
+    if (state.dashTimer > 0) {
+      state.dashTimer = Math.max(0, state.dashTimer - dt);
+      const k = state.dashTimer > 0.12 ? 1 : state.dashTimer / 0.12;
+      state.player.x = AmphiberCore.clamp(
+        state.player.x + state.dashVx * k * dt,
+        PLAYER_PHYSICS.PLAYER_MARGIN_X,
+        this.viewW - PLAYER_PHYSICS.PLAYER_MARGIN_X
+      );
+      state.player.y = AmphiberCore.clamp(
+        state.player.y + state.dashVy * k * dt,
+        this.viewH * PLAYER_PHYSICS.PLAYER_MIN_Y_RATIO,
+        this.viewH * PLAYER_PHYSICS.PLAYER_MAX_Y_RATIO
+      );
+      state.steerTargetX = state.player.x;
+      state.steerTargetY = state.player.y;
+      if (this.pools && Math.random() < 0.9) {
+        this.pools.particles.spawn(state.player.x, state.player.y, 0, 0, 3.2, 0.35, evo.bodyRgb, 0.9);
+      }
+    }
+  }
+
+  /** Extension hook for ability recharge speed (perks / bonuses). */
+  protected getAbilityRechargeMult(): number {
+    return 1;
+  }
+
   /**
    * Returns a read-only frame state view for CanvasRenderer without per-frame allocations.
    *
@@ -1295,7 +1555,7 @@ export class GameEngine {
       isCharging: Boolean(this.input && this.input.charging),
       chargeRatio: this.input && this.input.charging ? Math.round(this.input.chargeRatio * 20) / 20 : 0,
       lives: this.state.lives,
-      maxLives: mods.maxLives,
+      maxLives: this.getRunMaxLives(),
       planktonCount: this.state.planktonCount,
       planktonBank: this.stationData.bank,
       stealthStreak: this.state.stealthStreak,
@@ -1317,7 +1577,13 @@ export class GameEngine {
         this.stationData.bank,
         this.stationData.upgrades
       ),
-      lastRun: this.lastRunSummary
+      lastRun: this.lastRunSummary,
+      evolution: this.state.evolution,
+      abilityKind: EVOLUTIONS[this.state.evolution].ability,
+      abilityCharge: Math.floor(this.state.abilityCharge * 20) / 20,
+      abilityReady: this.state.abilityCharge >= 1,
+      shieldActive: this.state.shieldTimer > 0,
+      settings: this.metaStore ? this.metaStore.get().settings : DEFAULT_SETTINGS
     };
   }
 
@@ -1381,6 +1647,9 @@ export class GameEngine {
     }
     if (this.saveManager) {
       this.saveManager.dispose();
+    }
+    if (this.metaStore) {
+      this.metaStore.dispose();
     }
     if (this.pools) {
       this.pools.resetAll();
@@ -1467,7 +1736,7 @@ export class GameEngine {
     this.state.tutorialTimer = 3.2;
 
     const mods = AmphiberCore.getUpgradeModifiers(this.stationData.upgrades);
-    this.state.lives = mods.maxLives;
+    this.state.lives = this.getRunMaxLives();
     this.state.energy = CONFIG.MAX_ENERGY;
     this.state.energyGhost = CONFIG.MAX_ENERGY;
     this.state.invulnTimer = 0;
@@ -1475,6 +1744,15 @@ export class GameEngine {
     this.state.defeatTimer = 0;
     this.state.pendingGameOver = false;
     this.state.trauma = 0;
+
+    this.state.evolution = this.metaStore ? this.metaStore.get().selection.evolution : 'larva';
+    this.state.lives = this.getRunMaxLives();
+    this.state.abilityCharge = 0.5;
+    this.state.shieldTimer = 0;
+    this.state.dashTimer = 0;
+    this.state.abilityFlash = 0;
+    this.state.steerTargetActive = false;
+    this.state.camAngle = 0;
 
     this.state.player.x = this.viewW * 0.5;
     this.state.player.y = this.viewH * 0.34;
@@ -1716,6 +1994,14 @@ export class GameEngine {
 
   private hurtPlayer(knockX: number, knockY: number): void {
     if (!this.state || !this.stationData || !this.pools || !this.audio) return;
+    if (this.state.shieldTimer > 0 || this.state.dashTimer > 0) {
+      // Nacre shield / phantom dash absorb the impact with a soft bounce
+      if (this.state.shieldTimer > 0) {
+        this.state.player.vx = knockX * 180;
+        this.state.player.vy = knockY * 120;
+      }
+      return;
+    }
 
     const res = AmphiberCore.applyDamage({
       invulnTimer: this.state.invulnTimer,
@@ -1754,6 +2040,7 @@ export class GameEngine {
     }
 
     this.audio.playDamage(res.gameOver);
+    this.vibrate(res.gameOver ? 'heavy' : 'medium', 0);
     this.emitEvent({
       type: 'damage',
       livesRemaining: res.lives,
@@ -1771,35 +2058,7 @@ export class GameEngine {
 
   private snapshotsEqual(a: HudSnapshot | null, b: HudSnapshot | null): boolean {
     if (!a || !b) return false;
-    return (
-      a.mode === b.mode &&
-      a.depth === b.depth &&
-      a.biomeId === b.biomeId &&
-      a.biomeIndex === b.biomeIndex &&
-      a.score === b.score &&
-      a.energy === b.energy &&
-      a.energyGhost === b.energyGhost &&
-      a.isBlind === b.isBlind &&
-      a.isCharging === b.isCharging &&
-      a.chargeRatio === b.chargeRatio &&
-      a.lives === b.lives &&
-      a.maxLives === b.maxLives &&
-      a.planktonCount === b.planktonCount &&
-      a.planktonBank === b.planktonBank &&
-      a.stealthStreak === b.stealthStreak &&
-      a.bestDepth === b.bestDepth &&
-      a.muted === b.muted &&
-      a.upgrades.sonar === b.upgrades.sonar &&
-      a.upgrades.regen === b.upgrades.regen &&
-      a.upgrades.armor === b.upgrades.armor &&
-      a.tutorialVisible === b.tutorialVisible &&
-      a.biomeToast.visible === b.biomeToast.visible &&
-      a.biomeToast.depthLabel === b.biomeToast.depthLabel &&
-      a.biomeToast.biomeName === b.biomeToast.biomeName &&
-      a.shopReturnMode === b.shopReturnMode &&
-      a.hasAffordableUpgrade === b.hasAffordableUpgrade &&
-      a.lastRun === b.lastRun
-    );
+    return deepEqual(a, b);
   }
 
   private publishSnapshot(force = false): void {

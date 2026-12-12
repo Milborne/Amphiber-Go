@@ -45,6 +45,7 @@ export interface CoralHazardEntity {
   telegraph: number;
   triggered: boolean;
   phase: number;
+  stun?: number;
 }
 
 export interface JellyfishHazardEntity {
@@ -62,6 +63,7 @@ export interface JellyfishHazardEntity {
   targetY: number;
   agitation: number;
   phase: number;
+  stun?: number;
 }
 
 export interface SleeperHazardEntity {
@@ -81,6 +83,7 @@ export interface SleeperHazardEntity {
   telegraph: number;
   dashTimer: number;
   phase: number;
+  stun?: number;
 }
 
 export type HazardEntity = CoralHazardEntity | JellyfishHazardEntity | SleeperHazardEntity;

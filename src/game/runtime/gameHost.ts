@@ -220,6 +220,11 @@ export class GameHost {
     return this.runtime ? this.runtime.toggleMute(fromUserGesture) : false;
   }
 
+  /** Extended command surface: abilities, settings, evolutions, modes, perks, meta. */
+  getEngine(): import('./gameEngine').GameEngine | null {
+    return this.runtime && typeof this.runtime.getEngine === 'function' ? this.runtime.getEngine() : null;
+  }
+
   getDiagnostics(): RuntimeDiagnostics | null {
     return this.runtime ? this.runtime.getDiagnostics() : null;
   }

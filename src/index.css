@@ -1047,3 +1047,82 @@ body[data-state="shop"] #screen-shop {
     padding: 10px 16px;
   }
 }
+
+/* =====================================================================
+   M1 · RELATIVE CONTROL ZONE (translucent, pointer-transparent strip)
+   ===================================================================== */
+.control-zone {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: clamp(120px, 22vh, 190px);
+  z-index: 12;
+  pointer-events: none;
+  display: none;
+  align-items: flex-end;
+  padding: 0 max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+body[data-state="playing"] .control-zone { display: flex; }
+.control-zone.show-pad {
+  background: linear-gradient(to top, rgba(6, 30, 44, 0.32), rgba(6, 30, 44, 0));
+  border-top: 1px solid rgba(96, 224, 255, 0.06);
+}
+.control-pad-hint {
+  flex: 1;
+  align-self: center;
+  text-align: center;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(186, 226, 244, 0.28);
+  opacity: 0;
+  transition: opacity 400ms ease;
+}
+.control-zone.show-pad .control-pad-hint { opacity: 1; }
+.control-buttons { display: flex; gap: 14px; align-items: flex-end; }
+.control-zone.hand-right { flex-direction: row; }
+.control-zone.hand-left { flex-direction: row-reverse; }
+.control-zone.hand-left .control-buttons { flex-direction: row-reverse; }
+.ctl-btn {
+  pointer-events: auto;
+  touch-action: none;
+  width: clamp(64px, 17vw, 78px);
+  height: clamp(64px, 17vw, 78px);
+  border-radius: 50%;
+  border: 1px solid rgba(96, 224, 255, 0.22);
+  background: radial-gradient(circle at 50% 40%, rgba(16, 60, 84, 0.55), rgba(4, 18, 30, 0.55));
+  color: var(--ink-bright);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 120ms ease, box-shadow 200ms ease, border-color 200ms ease;
+}
+.ctl-btn:active { transform: scale(0.94); }
+.ctl-btn svg { width: 100%; height: 100%; }
+.ctl-track { fill: none; stroke: rgba(150, 220, 255, 0.12); stroke-width: 3; }
+.ctl-fill { fill: none; stroke: var(--accent-gold); stroke-width: 3.5; stroke-linecap: round; transition: stroke-dasharray 120ms linear; }
+.ctl-fill.sonar { stroke: var(--accent-magenta); }
+.ctl-glyph { fill: none; stroke: rgba(232, 248, 255, 0.55); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ctl-ability.ready { border-color: rgba(255, 217, 112, 0.6); box-shadow: 0 0 18px rgba(255, 217, 112, 0.35); }
+.ctl-ability.ready .ctl-glyph { stroke: var(--accent-gold); }
+.ctl-dot { fill: var(--accent-cyan); }
+.ctl-wave { fill: none; stroke: rgba(72, 240, 255, 0.45); stroke-width: 1.6; }
+.ctl-wave.w2 { stroke: rgba(72, 240, 255, 0.22); }
+.ctl-sonar.charging { border-color: rgba(240, 110, 255, 0.6); box-shadow: 0 0 18px rgba(240, 110, 255, 0.35); }
+.ctl-label {
+  position: absolute;
+  bottom: -2px;
+  left: 50%;
+  transform: translate(-50%, 100%);
+  font-size: 0.6rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-subtle);
+  white-space: nowrap;
+  display: none;
+}
+@media (pointer: fine) {
+  .ctl-btn { width: 60px; height: 60px; opacity: 0.75; }
+}

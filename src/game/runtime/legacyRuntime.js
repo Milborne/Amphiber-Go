@@ -228,6 +228,7 @@ export function createLegacyGameRuntime(options = {}) {
       snapshotThrottleMs: options.snapshotThrottleMs,
       createSaveManager: options.createSaveManager,
       createSoundEngine: options.createSoundEngine,
+      createMetaStore: options.createMetaStore,
       onSnapshot: options.onSnapshot,
       onEvent: options.onEvent,
       onModeChange: (nextMode) => {
@@ -421,6 +422,7 @@ export function createLegacyGameRuntime(options = {}) {
     closeResearchStation,
     buyUpgrade,
     toggleMute,
+    getEngine: () => (engine && !disposed ? engine : null),
     getDiagnostics: () => {
       const engineDiag = engine
         ? engine.getDiagnostics()

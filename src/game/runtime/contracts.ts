@@ -2,6 +2,10 @@ import type { BiomeId, UpgradeId, UpgradeLevels } from '../core/types';
 import type { GameMode } from '../input/inputController';
 import type { SoundEngine, SoundEngineOptions } from '../../audio/soundEngine';
 import type { SaveManager, SaveManagerOptions } from '../../platform/saveManager';
+import type { GameEngine } from './gameEngine';
+import type { MetaStore, MetaStoreOptions } from '../meta/metaStore';
+import type { EvolutionId, MetaSettings } from '../meta/metaStore';
+import type { AbilityKind } from '../content/evolutions';
 
 export type { GameMode };
 
@@ -78,6 +82,15 @@ export interface HudSnapshot {
   readonly shopReturnMode: 'title' | 'gameover';
   readonly hasAffordableUpgrade: boolean;
   readonly lastRun: RunSummarySnapshot | null;
+  /** Selected / active evolution. */
+  readonly evolution: EvolutionId;
+  readonly abilityKind: AbilityKind;
+  /** Special ability charge 0..1 (quantized to 0.05). */
+  readonly abilityCharge: number;
+  readonly abilityReady: boolean;
+  readonly shieldActive: boolean;
+  /** Persisted player settings (control layout, volumes, locale, quality). */
+  readonly settings: Readonly<MetaSettings>;
 }
 
 /**
@@ -189,6 +202,7 @@ export interface GameRuntimeOptions {
   readonly createSoundEngine?: (options?: SoundEngineOptions) => SoundEngine;
   readonly onSnapshot?: HudSnapshotListener;
   readonly onEvent?: GameEngineEventListener;
+  readonly createMetaStore?: (options?: MetaStoreOptions) => MetaStore;
 }
 
 /**
@@ -216,4 +230,6 @@ export interface LegacyGameRuntime {
   buyUpgrade(upgradeId: UpgradeId): boolean;
   toggleMute(fromUserGesture?: boolean): boolean;
   getDiagnostics(): RuntimeDiagnostics;
+  /** Direct access to the simulation engine for extended commands (abilities, settings, modes, perks). */
+  getEngine(): GameEngine | null;
 }

@@ -54,7 +54,11 @@ export function stepPlayerMovement(
     );
   }
 
+  const accelMult = input.accelMult !== undefined && Number.isFinite(input.accelMult) ? input.accelMult : 1;
+  ax *= accelMult;
+  ay *= accelMult;
   ax += input.currentForceX * PLAYER_PHYSICS.CURRENT_FORCE_MULT;
+  if (input.currentForceY) ay += input.currentForceY * PLAYER_PHYSICS.CURRENT_FORCE_MULT;
 
   let vx = player.vx + ax * dt;
   let vy = player.vy + ay * dt;

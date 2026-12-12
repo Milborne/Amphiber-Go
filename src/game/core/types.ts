@@ -199,6 +199,10 @@ export interface PlayerMovementInput {
   readonly currentForceX: number;
   readonly viewW: number;
   readonly viewH: number;
+  /** Optional acceleration multiplier (evolution / bonuses). Defaults to 1. */
+  readonly accelMult?: number;
+  /** Optional lateral/vertical current force on the canonical Y axis. */
+  readonly currentForceY?: number;
 }
 
 export interface PlayerMovementStepResult {

@@ -5,13 +5,16 @@ import {
   type HudSnapshot,
   type LocaleCode
 } from '../../game/runtime/contracts';
-import { BIOMES, CONFIG, type UpgradeId } from '../../game/core/index';
+import { type UpgradeId } from '../../game/core/index';
+import { createDefaultHudSnapshot } from '../../game/runtime/gameEngine';
 import { BiomeToast } from '../components/BiomeToast';
 import { GameplayHud } from '../screens/GameplayHud';
 import { TitleScreen } from '../screens/TitleScreen';
 import { PauseModal } from '../screens/PauseModal';
 import { GameOverModal } from '../screens/GameOverModal';
 import { ResearchStationModal } from '../screens/ResearchStationModal';
+import { ControlZone } from '../hud/ControlZone';
+import { LocaleProvider } from '../i18n';
 
 export interface GameHostShellProps {
   /**
@@ -30,37 +33,7 @@ export interface GameHostShellProps {
   readonly onHostReady?: (host: GameHost) => void;
 }
 
-const INITIAL_HUD_SNAPSHOT: HudSnapshot = {
-  mode: 'title',
-  depth: 0,
-  biomeId: BIOMES[0].id,
-  biomeName: BIOMES[0].name,
-  biomeIndex: 0,
-  score: 0,
-  energy: CONFIG.MAX_ENERGY,
-  energyGhost: CONFIG.MAX_ENERGY,
-  maxEnergy: CONFIG.MAX_ENERGY,
-  isBlind: false,
-  isCharging: false,
-  chargeRatio: 0,
-  lives: CONFIG.MAX_LIVES,
-  maxLives: CONFIG.MAX_LIVES,
-  planktonCount: 0,
-  planktonBank: 0,
-  stealthStreak: 1,
-  bestDepth: 0,
-  muted: false,
-  upgrades: { sonar: 0, regen: 0, armor: 0 },
-  tutorialVisible: false,
-  biomeToast: {
-    visible: false,
-    depthLabel: '500 METERS',
-    biomeName: BIOMES[1].name
-  },
-  shopReturnMode: 'title',
-  hasAffordableUpgrade: false,
-  lastRun: null
-};
+const INITIAL_HUD_SNAPSHOT: HudSnapshot = createDefaultHudSnapshot();
 
 /**
  * Isolated memoized Canvas surface that never rerenders when React UI snapshots update.
@@ -186,8 +159,30 @@ const GameUiOverlay = memo(function GameUiOverlay({
     hostRef.current?.toggleMute(true);
   }, [hostRef]);
 
+  const handleAbility = useCallback(() => {
+    hostRef.current?.getEngine()?.activateAbility();
+  }, [hostRef]);
+  const handleSonarDown = useCallback(() => {
+    hostRef.current?.getEngine()?.beginSonarButton();
+  }, [hostRef]);
+  const handleSonarUp = useCallback(() => {
+    hostRef.current?.getEngine()?.endSonarButton();
+  }, [hostRef]);
+
   return (
-    <>
+    <LocaleProvider locale={snapshot.settings.locale}>
+      <ControlZone
+        handedness={snapshot.settings.handedness}
+        visible={snapshot.settings.showControlZone}
+        abilityKind={snapshot.abilityKind}
+        abilityCharge={snapshot.abilityCharge}
+        abilityReady={snapshot.abilityReady}
+        isCharging={snapshot.isCharging}
+        chargeRatio={snapshot.chargeRatio}
+        onAbility={handleAbility}
+        onSonarDown={handleSonarDown}
+        onSonarUp={handleSonarUp}
+      />
       <BiomeToast
         visible={snapshot.biomeToast.visible}
         depthLabel={snapshot.biomeToast.depthLabel}
@@ -248,7 +243,7 @@ const GameUiOverlay = memo(function GameUiOverlay({
         onClose={handleCloseShop}
         onDiveNow={handleStartDive}
       />
-    </>
+    </LocaleProvider>
   );
 });
 
