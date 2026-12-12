@@ -11,6 +11,16 @@ import type {
   PulseWaveEntry
 } from '../game/entities/pools';
 import type { GameMode } from '../game/input/inputController';
+import {
+  createAmphiVisualState,
+  drawAmphiLarva,
+  type AmphiVisualState
+} from './art/characterArt';
+import {
+  drawHazard,
+  evaluateHazardVisualLighting,
+  type MutableHazardRenderContext
+} from './art/hazardArt';
 
 export interface MarineSnowParticle {
   x: number;
@@ -84,6 +94,12 @@ export interface CanvasRenderFrameState {
   readonly particles: readonly Readonly<ParticleEntry>[];
   readonly floatingTexts: readonly Readonly<FloatingTextEntry>[];
   readonly input: RenderPlayerInput;
+  /** Optional existing simulation energy for blind/low-energy expression (safe fallback if omitted). */
+  readonly energy?: number;
+  /** Optional existing simulation stealth streak for smug-stealth expression (safe fallback if omitted). */
+  readonly stealthStreak?: number;
+  /** Optional existing elapsed seconds since last player sonar pulse for ping-pop expression. */
+  readonly timeSincePulse?: number;
 }
 
 export interface CanvasRendererOptions {
@@ -92,15 +108,6 @@ export interface CanvasRendererOptions {
   /** Optional random source for visual-only camera shake and telegraph quiver (injectable for tests). */
   readonly random?: () => number;
 }
-
-// Static visual color tuples reused across frames without per-frame array allocations.
-const JELLY_ALERT_COLOR: readonly [number, number, number] = [255, 98, 188];
-const SLEEPER_AWAKE_COLOR: readonly [number, number, number] = [255, 114, 102];
-const SLEEPER_ASLEEP_COLOR: readonly [number, number, number] = [255, 204, 108];
-const CORAL_TRIGGERED_COLOR: readonly [number, number, number] = [255, 220, 128];
-const CORAL_IDLE_COLOR: readonly [number, number, number] = [255, 136, 114];
-const PLAYER_HIT_COLOR: readonly [number, number, number] = [255, 112, 138];
-const PLAYER_CORE_COLOR: readonly [number, number, number] = [72, 240, 255];
 
 const PULSE_SEGMENTS = 56;
 const MARINE_SNOW_FILL = 'rgba(180, 232, 255, 0.28)';
@@ -111,16 +118,19 @@ function rgbStr(arr: readonly [number, number, number], alpha: number): string {
 }
 
 /**
- * Independent Canvas 2D Bioluminescent Renderer for AMPHIBER-GO (Phase 0.3B.1).
+ * Independent Canvas 2D Bioluminescent Renderer for AMPHIBER-GO (Phase 0.3B.1 / 0.4B).
  *
  * Architectural contract:
  * - Owns canvas context acquisition, backing-buffer resizing, DPR scaling, and all 2D drawing calls.
  * - Consumes a typed read-only `CanvasRenderFrameState` without mutating simulation entities.
- * - Preserves exact visual output of the legacy renderer with zero per-frame entity allocations.
+ * - Renders procedural cartoon character & hazard artwork with zero per-frame entity allocations
+ *   and zero retained references to simulation frames after `render()` returns.
  */
 export class CanvasRenderer {
   private readonly maxDpr: number;
   private readonly random: () => number;
+  private readonly amphiVisualState: AmphiVisualState = createAmphiVisualState();
+  private readonly hazardRenderCtx: MutableHazardRenderContext;
 
   private canvas: HTMLCanvasElement | null = null;
   private ctx: CanvasRenderingContext2D | null = null;
@@ -136,6 +146,17 @@ export class CanvasRenderer {
         ? options.maxDpr
         : 2;
     this.random = options.random ?? Math.random;
+    this.hazardRenderCtx = {
+      palette: undefined,
+      time: 0,
+      random: this.random,
+      echoStrength: 0,
+      sonarHit: 0,
+      pulseR: 72,
+      pulseG: 240,
+      pulseB: 255,
+      topBandBoost: 0
+    };
   }
 
   /**
@@ -249,11 +270,14 @@ export class CanvasRenderer {
       this.renderTunnelWalls(ctx, frame);
       this.renderSafeGapBeacon(ctx, frame);
       this.renderPlankton(ctx, frame);
-      this.renderHazards(ctx, frame);
     }
 
-    // Sonar Waves (with organic harmonic distortion + faint halo)
+    // Sonar Waves illuminate the corridor behind creatures so rings never slice across hazard or player silhouettes
     this.renderSonarPulses(ctx, frame);
+
+    if (frame.mode !== 'title') {
+      this.renderHazards(ctx, frame);
+    }
 
     // Pooled Particles
     this.renderParticles(ctx, frame);
@@ -295,6 +319,8 @@ export class CanvasRenderer {
     this.initialized = false;
     this.ctx = null;
     this.canvas = null;
+    this.hazardRenderCtx.palette = undefined;
+    this.amphiVisualState.initialized = false;
   }
 
   private renderTunnelWalls(ctx: CanvasRenderingContext2D, frame: CanvasRenderFrameState): void {
@@ -505,150 +531,29 @@ export class CanvasRenderer {
 
   private renderHazards(ctx: CanvasRenderingContext2D, frame: CanvasRenderFrameState): void {
     const hazards = frame.hazards;
+    if (!hazards || hazards.length === 0) return;
+
     const px = frame.player.x;
     const py = frame.player.y;
-    const paletteHazard = frame.palette.hazard;
+    const pulses = frame.pulses;
+    const viewH = this.viewH;
 
-    for (let i = 0; i < hazards.length; i++) {
-      const h = hazards[i];
-      const dist = Math.hypot(h.x - px, h.y - py);
-      const prox = Math.max(0, 1 - dist / 86) * 0.42;
-      const vis = Math.max(h.reveal, prox);
-      if (vis <= 0.02) continue;
+    this.hazardRenderCtx.palette = frame.palette;
+    this.hazardRenderCtx.time = frame.time;
 
-      ctx.save();
-      ctx.translate(h.x, h.y);
+    try {
+      for (let i = 0; i < hazards.length; i++) {
+        const h = hazards[i];
+        if (!h) continue;
+        const vis = evaluateHazardVisualLighting(h, px, py, viewH, pulses, this.hazardRenderCtx);
+        if (vis <= 0.02) continue;
 
-      if (h.type === 'jellyfish') {
-        const col = h.alert > 0.1 ? JELLY_ALERT_COLOR : paletteHazard;
-        const pulse = Math.sin(h.phase * 2.2) * 2.2;
-
-        if (h.telegraph > 0) {
-          const tRing = 1 - h.telegraph / 0.32;
-          ctx.strokeStyle = `rgba(255, 110, 196, ${((1 - tRing) * 0.85).toFixed(3)})`;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(0, 0, 18 + tRing * 22, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-
-        const glow = ctx.createRadialGradient(0, -2, 2, 0, 0, 32);
-        glow.addColorStop(0, rgbStr(col, vis * 0.45));
-        glow.addColorStop(1, rgbStr(col, 0));
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(0, 0, 32, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = rgbStr(col, vis * 0.72);
-        ctx.lineWidth = 1.6;
-        ctx.lineCap = 'round';
-        for (let t = -1.5; t <= 1.5; t += 1) {
-          const tx = t * 5.2;
-          const sway = Math.sin(h.phase * 2.6 + t) * 5;
-          ctx.beginPath();
-          ctx.moveTo(tx, 3);
-          ctx.quadraticCurveTo(tx + sway, 14, tx - sway * 0.6, 24);
-          ctx.stroke();
-        }
-
-        ctx.fillStyle = rgbStr(col, vis * 0.28);
-        ctx.strokeStyle = rgbStr(col, vis * 0.95);
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.arc(0, 2, 13 + pulse * 0.4, Math.PI, 0, false);
-        ctx.quadraticCurveTo(0, 7 - pulse * 0.5, -(13 + pulse * 0.4), 2);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = `rgba(255, 232, 250, ${(vis * 0.85).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(0, -3, 3.6, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (h.type === 'sleeper') {
-        const col = h.awake ? SLEEPER_AWAKE_COLOR : SLEEPER_ASLEEP_COLOR;
-        const quiver = h.telegraph > 0 ? (this.random() - 0.5) * 3.5 : 0;
-        ctx.translate(quiver, quiver);
-        ctx.rotate(h.angle);
-
-        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 28);
-        glow.addColorStop(0, rgbStr(col, vis * 0.42));
-        glow.addColorStop(1, rgbStr(col, 0));
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(0, 0, 28, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = rgbStr(col, vis * 0.25);
-        ctx.strokeStyle = rgbStr(col, vis * 0.95);
-        ctx.lineWidth = 2.1;
-        ctx.beginPath();
-        ctx.moveTo(15, 0);
-        ctx.quadraticCurveTo(4, -10, -12, -3);
-        ctx.lineTo(-19, -8);
-        ctx.lineTo(-15, 0);
-        ctx.lineTo(-19, 8);
-        ctx.lineTo(-12, 3);
-        ctx.quadraticCurveTo(4, 10, 15, 0);
-        ctx.fill();
-        ctx.stroke();
-
-        if (h.awake) {
-          ctx.fillStyle = `rgba(255, 250, 220, ${vis.toFixed(3)})`;
-          ctx.beginPath();
-          ctx.arc(7, -2, 2.8, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          ctx.strokeStyle = rgbStr(col, vis * 0.75);
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.moveTo(5, -1.5);
-          ctx.lineTo(9.5, -1.5);
-          ctx.stroke();
-        }
-      } else if (h.type === 'coral') {
-        const col = h.triggered ? CORAL_TRIGGERED_COLOR : CORAL_IDLE_COLOR;
-        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 30);
-        glow.addColorStop(0, rgbStr(col, vis * 0.45));
-        glow.addColorStop(1, rgbStr(col, 0));
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(0, 0, 30, 0, Math.PI * 2);
-        ctx.fill();
-
-        const dir = -h.side;
-        ctx.strokeStyle = rgbStr(col, vis * 0.95);
-        ctx.lineWidth = 2.8;
-        ctx.lineCap = 'round';
-        const tipFill = `rgba(255, 238, 192, ${(vis * 0.9).toFixed(3)})`;
-
-        // Draw the 4 coral branches without per-hazard array allocations
-        this.drawCoralBranch(ctx, 0, 0, dir * 14, -11, tipFill);
-        this.drawCoralBranch(ctx, dir * 6, -5, dir * 17, -2, tipFill);
-        this.drawCoralBranch(ctx, 0, 2, dir * 15, 9, tipFill);
-        this.drawCoralBranch(ctx, dir * 5, 5, dir * 10, 14, tipFill);
+        drawHazard(ctx, h, vis, this.hazardRenderCtx);
       }
-
-      ctx.restore();
+    } finally {
+      // Never retain a reference to frame.palette after render() returns
+      this.hazardRenderCtx.palette = undefined;
     }
-  }
-
-  private drawCoralBranch(
-    ctx: CanvasRenderingContext2D,
-    x0: number,
-    y0: number,
-    x1: number,
-    y1: number,
-    tipFill: string
-  ): void {
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x1, y1);
-    ctx.stroke();
-    ctx.fillStyle = tipFill;
-    ctx.beginPath();
-    ctx.arc(x1, y1, 2.4, 0, Math.PI * 2);
-    ctx.fill();
   }
 
   private renderSonarPulses(ctx: CanvasRenderingContext2D, frame: CanvasRenderFrameState): void {
@@ -701,65 +606,7 @@ export class CanvasRenderer {
   }
 
   private renderPlayer(ctx: CanvasRenderingContext2D, frame: CanvasRenderFrameState): void {
-    const p = frame.player;
-    const input = frame.input;
-    const blinkOff = frame.invulnTimer > 0 && Math.floor(frame.time * 18) % 2 === 0;
-
-    ctx.save();
-    ctx.translate(p.x, p.y);
-
-    if (input.charging && frame.mode === 'playing') {
-      const r = 20 + input.chargeRatio * 14;
-      ctx.strokeStyle = `rgba(240, 110, 255, ${(0.35 + input.chargeRatio * 0.55).toFixed(3)})`;
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * input.chargeRatio);
-      ctx.stroke();
-    }
-
-    const auraR = 54 + (input.charging ? input.chargeRatio * 18 : 0);
-    const aura = ctx.createRadialGradient(0, 0, 2, 0, 0, auraR);
-    const coreColor = p.hitFlash > 0 ? PLAYER_HIT_COLOR : PLAYER_CORE_COLOR;
-    aura.addColorStop(0, rgbStr(coreColor, blinkOff ? 0.25 : 0.42));
-    aura.addColorStop(0.45, rgbStr(coreColor, blinkOff ? 0.08 : 0.14));
-    aura.addColorStop(1, rgbStr(coreColor, 0));
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(0, 0, auraR, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.rotate(p.angle - Math.PI * 0.5);
-    ctx.scale(p.squashX, p.squashY);
-    if (blinkOff) ctx.globalAlpha = 0.45;
-
-    const finWave = Math.sin(frame.time * 10) * 3.5;
-    ctx.strokeStyle = 'rgba(130, 248, 255, 0.72)';
-    ctx.lineWidth = 1.6;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-4, -7);
-    ctx.quadraticCurveTo(-7 + finWave * 0.5, -15, -3 + finWave, -21);
-    ctx.moveTo(4, -7);
-    ctx.quadraticCurveTo(7 - finWave * 0.5, -15, 3 - finWave, -21);
-    ctx.stroke();
-
-    ctx.fillStyle = p.hitFlash > 0 ? 'rgba(255, 140, 160, 0.7)' : 'rgba(72, 240, 255, 0.26)';
-    ctx.strokeStyle = p.hitFlash > 0 ? '#ff9eb0' : '#aef8ff';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, 13);
-    ctx.bezierCurveTo(10, 8, 10, -5, 0, -11);
-    ctx.bezierCurveTo(-10, -5, -10, 8, 0, 13);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#f2ffff';
-    ctx.beginPath();
-    ctx.arc(0, 2, 4.2, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.restore();
+    drawAmphiLarva(ctx, frame, this.amphiVisualState);
   }
 
   private renderParticles(ctx: CanvasRenderingContext2D, frame: CanvasRenderFrameState): void {

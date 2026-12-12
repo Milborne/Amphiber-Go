@@ -239,6 +239,9 @@ export class GameEngine {
     particles: EntityPools['particles']['items'];
     floatingTexts: EntityPools['texts']['items'];
     input: { charging: boolean; chargeRatio: number };
+    energy: number;
+    stealthStreak: number;
+    timeSincePulse: number;
   } | null = null;
 
   constructor(options: GameEngineOptions = {}) {
@@ -388,7 +391,10 @@ export class GameEngine {
       pulses: this.pools.pulses.items,
       particles: this.pools.particles.items,
       floatingTexts: this.pools.texts.items,
-      input: { charging: false, chargeRatio: 0 }
+      input: { charging: false, chargeRatio: 0 },
+      energy: this.state.energy,
+      stealthStreak: this.state.stealthStreak,
+      timeSincePulse: this.state.timeSincePulse
     };
 
     this.initialized = true;
@@ -1255,6 +1261,9 @@ export class GameEngine {
     cache.floatingTexts = this.pools.texts.items;
     cache.input.charging = this.input.charging;
     cache.input.chargeRatio = this.input.chargeRatio;
+    cache.energy = this.state.energy;
+    cache.stealthStreak = this.state.stealthStreak;
+    cache.timeSincePulse = this.state.timeSincePulse;
     return cache;
   }
 
