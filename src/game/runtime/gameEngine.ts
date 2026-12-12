@@ -16,6 +16,7 @@ import {
   flowSegmentLength,
   getPacedScrollSpeed,
   getPaceTier,
+  PACE_TIERS,
   pickFlowEvent,
   pickNextFlow,
   screenToCanonical,
@@ -74,6 +75,7 @@ import type {
 import { MetaStore, type MetaProfile, type MetaSettings, type MetaStoreOptions, type EvolutionId } from '../meta/metaStore';
 import { EVOLUTIONS, type AbilityKind } from '../content/evolutions';
 import { Haptics, type HapticPattern } from '../../platform/haptics';
+import { MusicEngine, selectMusicTheme } from '../../audio/musicEngine';
 import { RunExtras, createEmptyRunExtrasSnapshot, type ExtrasEvent, type ExtrasSound } from '../systems/runExtras';
 import type { BonusId } from '../content/bonuses';
 import type {
@@ -400,6 +402,10 @@ export class GameEngine {
   } | null = null;
   private darknessSmoothed = 0.34;
   private echoTimer = 0;
+  /** Adaptive original music (Phase 6), shares the SFX AudioContext once unlocked. */
+  readonly music = new MusicEngine();
+  private bossActive = false;
+  private bossPhase = 0;
   private echoRadius = 0;
 
   /** Secrets, forks, bonus capsules and the roguelite perk draft (Phases 4–5). */
@@ -1027,6 +1033,7 @@ export class GameEngine {
     }
 
     const state = this.state;
+    this.stepMusic();
     // Pause must completely freeze simulation updates, including elapsed animation time.
     if (state.mode === 'paused') {
       return;
@@ -1178,6 +1185,7 @@ export class GameEngine {
         depth: Math.floor(state.depthMeters),
         milestoneMeters: milestone
       });
+      this.music.playStinger('biome');
       this.publishSnapshot(true);
     }
 
@@ -1869,7 +1877,11 @@ export class GameEngine {
     if (!this.state || !this.audio) return;
     const dist = Math.hypot(x - this.state.player.x, y - this.state.player.y);
     if (dist > Math.max(this.viewW, this.viewH) * 0.8) return;
-    const pan = Math.max(-1, Math.min(1, (x - this.state.player.x) / (this.viewW * 0.5)));
+    // Directional audio follows the SCREEN, so rotate the offset by the camera angle
+    const dx = x - this.state.player.x;
+    const dy = y - this.state.player.y;
+    const sx = dx * Math.cos(this.state.camAngle) - dy * Math.sin(this.state.camAngle);
+    const pan = Math.max(-1, Math.min(1, sx / (this.screenW * 0.5)));
     const audio = this.audio as unknown as { playWarning?: (pan: number, intensity: number) => void };
     if (typeof audio.playWarning === 'function') {
       audio.playWarning(pan, Math.max(0.2, 1 - dist / 600));
@@ -1920,6 +1932,7 @@ export class GameEngine {
     if (this.audio && typeof (this.audio as unknown as { setSfxVolume?: (v: number) => void }).setSfxVolume === 'function') {
       (this.audio as unknown as { setSfxVolume: (v: number) => void }).setSfxVolume(settings.sfxVolume);
     }
+    this.music.setVolume(settings.musicVolume);
   }
 
   updateSettings(patch: Partial<MetaSettings>): void {
@@ -2060,6 +2073,51 @@ export class GameEngine {
   }
 
   /** Extension hook for ability recharge speed (perks / bonuses). */
+  /* =====================================================================
+     ADAPTIVE MUSIC (Phase 6)
+     ===================================================================== */
+
+  /** Set by the boss system: switches to the Leviathan theme and its phase layers. */
+  setBossMusic(active: boolean, phase = 1): void {
+    this.bossActive = active;
+    this.bossPhase = active ? phase : 0;
+    this.music.setBossPhase(this.bossPhase);
+  }
+
+  playMusicStinger(kind: 'victory' | 'defeat' | 'secret' | 'biome'): void {
+    this.music.playStinger(kind);
+  }
+
+  private stepMusic(): void {
+    const state = this.state;
+    const audio = this.audio;
+    if (!state || !audio) return;
+    if (!this.music.isAttached()) {
+      const ctx = audio.getContext();
+      if (!ctx || !this.music.attach(ctx)) return;
+      const settings = this.metaStore ? this.metaStore.get().settings : DEFAULT_SETTINGS;
+      this.music.setVolume(settings.musicVolume);
+    }
+    this.music.setMuted(audio.muted);
+    const theme = selectMusicTheme({
+      mode: state.mode === 'gameover' || state.mode === 'shop' ? 'title' : state.mode,
+      biomeIdx: state.biomeIdx,
+      inSecret: this.extras.isInSecret(),
+      flowEvent: state.flow.event,
+      boss: this.bossActive
+    });
+    this.music.setTheme(theme);
+    if (state.mode === 'playing') {
+      const tierIdx = PACE_TIERS.indexOf(getPaceTier(state.depthMeters));
+      this.music.setIntensity(0.25 + (Math.max(0, tierIdx) / Math.max(1, PACE_TIERS.length - 1)) * 0.75);
+      this.music.setDanger(Math.min(1, state.danger / 2.5));
+    } else {
+      this.music.setIntensity(0.2);
+      this.music.setDanger(0);
+    }
+    this.music.update();
+  }
+
   protected getAbilityRechargeMult(): number {
     return this.extras.mods.abilityRechargeMult;
   }
@@ -2108,6 +2166,7 @@ export class GameEngine {
 
   private onExtrasEvent(event: ExtrasEvent): void {
     if (event.type === 'secretFound' || event.type === 'perkOffer') this.vibrate('light', 0);
+    if (event.type === 'secretFound') this.music.playStinger('secret');
     this.emitEvent(event);
     this.publishSnapshot(true);
   }
@@ -2311,6 +2370,7 @@ export class GameEngine {
     if (this.inputController) {
       this.inputController.reset();
     }
+    this.music.dispose();
     if (this.audio) {
       this.audio.dispose();
     }
@@ -2605,6 +2665,7 @@ export class GameEngine {
     this.state.gapBeacon.reveal = params.isCharged ? 2.2 : 1.5;
 
     this.audio.playSonarPing(params.charge);
+    this.music.duck(params.isCharged ? 0.6 : 0.4, params.isCharged ? 0.9 : 0.5);
 
     this.emitEvent({
       type: 'abilityActivated',
@@ -2787,6 +2848,7 @@ export class GameEngine {
 
     if (res.gameOver) {
       this.state.pendingGameOver = true;
+      this.music.playStinger('defeat');
       this.state.defeatTimer = CONFIG.DEFEAT_BEAT_DURATION;
       this.audio.updateChargeHum(false, 0);
     }
