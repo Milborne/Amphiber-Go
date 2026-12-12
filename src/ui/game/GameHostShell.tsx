@@ -1,3 +1,4 @@
+import { Objective } from '../screens/Voyage';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { createGameHost, type GameHost, type GameHostOptions } from '../../game/runtime/gameHost';
 import {
@@ -54,7 +55,7 @@ const INITIAL_HUD_SNAPSHOT: HudSnapshot = {
   tutorialVisible: false,
   biomeToast: {
     visible: false,
-    depthLabel: '500 METERS',
+    depthLabel: '500 m',
     biomeName: BIOMES[1].name
   },
   shopReturnMode: 'title',
@@ -193,6 +194,7 @@ const GameUiOverlay = memo(function GameUiOverlay({
         depthLabel={snapshot.biomeToast.depthLabel}
         biomeName={snapshot.biomeToast.biomeName}
       />
+      <Objective snapshot={snapshot}/>
       <GameplayHud
         depth={snapshot.depth}
         biomeName={snapshot.biomeName}

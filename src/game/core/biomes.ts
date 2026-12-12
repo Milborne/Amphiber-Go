@@ -4,7 +4,7 @@ import type { BiomeDefinition } from './types';
 export const BIOMES: readonly BiomeDefinition[] = Object.freeze([
   {
     id: 'reef',
-    name: 'Turquoise Reef',
+    name: 'Arrecife Turquesa',
     minDepth: 0,
     bgTop: [2, 9, 18],
     bgBottom: [5, 24, 34],
@@ -17,7 +17,7 @@ export const BIOMES: readonly BiomeDefinition[] = Object.freeze([
   },
   {
     id: 'kelp',
-    name: 'Green Kelp Forest',
+    name: 'Bosque de Kelp',
     minDepth: 500,
     bgTop: [2, 12, 11],
     bgBottom: [6, 30, 24],
@@ -30,7 +30,7 @@ export const BIOMES: readonly BiomeDefinition[] = Object.freeze([
   },
   {
     id: 'rift',
-    name: 'Reddish Volcanic Rift',
+    name: 'Fisura Volcánica',
     minDepth: 1000,
     bgTop: [12, 3, 7],
     bgBottom: [28, 8, 12],
@@ -43,7 +43,7 @@ export const BIOMES: readonly BiomeDefinition[] = Object.freeze([
   },
   {
     id: 'abyss',
-    name: 'Violet Abyss',
+    name: 'Abismo Violeta',
     minDepth: 1500,
     bgTop: [5, 2, 14],
     bgBottom: [18, 6, 36],
@@ -53,6 +53,32 @@ export const BIOMES: readonly BiomeDefinition[] = Object.freeze([
     currentColor: [176, 126, 255],
     droneFreq: 38.89,
     droneFilter: 165
+  },
+  {
+    id: 'crystal',
+    name: 'Catedral de Cristal',
+    minDepth: 2000,
+    bgTop: [7, 10, 38],
+    bgBottom: [39, 25, 71],
+    wallColor: [132, 204, 255],
+    accentColor: [255, 167, 233],
+    hazardColor: [255, 102, 131],
+    currentColor: [171, 162, 255],
+    droneFreq: 73.42,
+    droneFilter: 340
+  },
+  {
+    id: 'city',
+    name: 'Ciudad Sumergida',
+    minDepth: 2500,
+    bgTop: [1, 14, 20],
+    bgBottom: [12, 45, 49],
+    wallColor: [244, 187, 88],
+    accentColor: [85, 253, 221],
+    hazardColor: [255, 113, 88],
+    currentColor: [105, 200, 170],
+    droneFreq: 32.7,
+    droneFilter: 150
   }
 ]);
 

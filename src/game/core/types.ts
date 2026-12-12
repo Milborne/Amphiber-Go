@@ -1,6 +1,6 @@
 export type RgbTuple = readonly [number, number, number];
 
-export type BiomeId = 'reef' | 'kelp' | 'rift' | 'abyss';
+export type BiomeId = 'reef' | 'kelp' | 'rift' | 'abyss' | 'crystal' | 'city';
 
 export interface BiomeDefinition {
   readonly id: BiomeId;
@@ -190,6 +190,7 @@ export interface PlayerState {
 }
 
 export interface PlayerMovementInput {
+  readonly acceleration?: number;
   readonly kx: number;
   readonly ky: number;
   readonly pointerActive: boolean;

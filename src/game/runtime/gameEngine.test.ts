@@ -161,9 +161,18 @@ test('ENGINE PAUSE/RESUME & ENDRUN: freezes simulation when paused, resumes clea
   const finalSnap = engine.getSnapshot();
   assert.ok(finalSnap.lastRun);
   assert.equal(finalSnap.bestDepth, finalSnap.lastRun.depth);
-  assert.equal(events.some((e) => e.type === 'pause'), true);
-  assert.equal(events.some((e) => e.type === 'resume'), true);
-  assert.equal(events.some((e) => e.type === 'runComplete'), true);
+  assert.equal(
+    events.some((e) => e.type === 'pause'),
+    true
+  );
+  assert.equal(
+    events.some((e) => e.type === 'resume'),
+    true
+  );
+  assert.equal(
+    events.some((e) => e.type === 'runComplete'),
+    true
+  );
 
   engine.dispose();
 });
@@ -229,7 +238,10 @@ test('ENGINE PAUSE & RETURN TO TITLE: pause freezes simulation time completely a
 
   engine.resume();
   engine.update(1 / 60);
-  assert.ok(engine.getRenderState()!.time > timeAtPause, 'Resume must restore simulation time progression');
+  assert.ok(
+    engine.getRenderState()!.time > timeAtPause,
+    'Resume must restore simulation time progression'
+  );
 
   // Force wall collisions until player takes damage and verify returnToTitle clears all stale combat/world state
   const input = engine.getInputController()!;
@@ -325,7 +337,10 @@ test('ENGINE SNAPSHOT & EVENT RELIABILITY: preserves event order, isolates subsc
     fakeNow += 16;
     engine.update(1 / 60);
   }
-  assert.ok(snapA[snapA.length - 1].depth > 0, 'Earlier subscriber must still receive throttled updates');
+  assert.ok(
+    snapA[snapA.length - 1].depth > 0,
+    'Earlier subscriber must still receive throttled updates'
+  );
   assert.equal(
     setItemCount,
     writesAfterStart,
@@ -348,8 +363,16 @@ test('ENGINE SNAPSHOT & EVENT RELIABILITY: preserves event order, isolates subsc
   input.handleKeyUp('ArrowLeft');
 
   assert.equal(engine.getMode(), 'gameover', 'Three hits + defeat beat must transition to gameover');
-  assert.equal(snapB.length, snapBCountBeforeUnsub, 'Unsubscribed snapshot listener must receive no further updates');
-  assert.equal(eventsB.length, eventsBCountBeforeUnsub, 'Unsubscribed event listener must receive no further events');
+  assert.equal(
+    snapB.length,
+    snapBCountBeforeUnsub,
+    'Unsubscribed snapshot listener must receive no further updates'
+  );
+  assert.equal(
+    eventsB.length,
+    eventsBCountBeforeUnsub,
+    'Unsubscribed event listener must receive no further events'
+  );
 
   // Verify strict discrete event ordering: damage(fatal) -> modeChange(gameover) -> runComplete
   const fatalIdx = eventsA.findIndex((e) => e.type === 'damage' && e.isFatal);
@@ -373,3 +396,58 @@ test('ENGINE SNAPSHOT & EVENT RELIABILITY: preserves event order, isolates subsc
   engine.dispose();
 });
 
+import { profile, freshProfile } from '../core/campaign';
+
+test('Voyages end once, preserve infinite record and reset abilities', () => {
+  const engine = createGameEngine({
+    createSaveManager: () => new SaveManager({ storage: new MemoryStorage() })
+  });
+  engine.initialize({ viewW: 360, viewH: 740 });
+  const state = (engine as any).state;
+  try {
+    for (const route of [2, 3, 4]) {
+      profile.route = route;
+      profile.form = route - 2;
+      engine.startDive(false);
+      assert.equal(engine.getRenderState()?.form, route - 2);
+      state.runTime = 119.995;
+      state.planktonCount = 15;
+      state.depthMeters = 999.99;
+      engine.update(1 / 60);
+      assert.equal(engine.getMode(), 'gameover');
+      assert.equal(engine.getSnapshot().bestDepth, 0);
+      const xp = profile.xp;
+      engine.endRun();
+      assert.equal(profile.xp, xp);
+    }
+    profile.route = 1;
+    engine.startDive(false);
+    state.depthMeters = 2999.99;
+    state.biomeIdx = 5;
+    engine.update(1 / 60);
+    assert.equal(engine.getRenderState()?.boss?.health, 3);
+    for (let i = 0; i < 3; i++) {
+      const boss = engine.getRenderState()!.boss!;
+      state.lives = 6;
+      for (let t = 0; t < 180 && boss.elapsed < 2; t++) engine.update(1 / 60);
+      const controller = engine.getInputController()!;
+      controller.handleKeyDown({ code: 'Space' });
+      for (let j = 0; j < 50; j++) engine.update(1 / 60);
+      controller.handleKeyUp('Space');
+      assert.equal(boss.health, 2 - i);
+      engine.pause();
+      engine.update(0.016);
+      engine.resume();
+      assert.equal(engine.getRenderState()?.boss, boss);
+      if (i < 2) for (let t = 0; t < 250 && boss.elapsed > 0; t++) engine.update(1 / 60);
+    }
+    engine.update(1 / 60);
+    assert.equal(profile.victories, 1);
+    assert.equal(engine.getMode(), 'gameover');
+    engine.startDive(false);
+    assert.equal(engine.getRenderState()?.boss, undefined);
+  } finally {
+    Object.assign(profile, freshProfile());
+    engine.dispose();
+  }
+});

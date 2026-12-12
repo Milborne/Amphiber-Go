@@ -1,21 +1,15 @@
-import type { PlayerState } from '../game/core/types';
-import type {
-  CurrentEntity,
-  HazardEntity,
-  PlanktonEntity,
-  WorldSlice
-} from '../game/core/worldGen';
-import type {
-  FloatingTextEntry,
-  ParticleEntry,
-  PulseWaveEntry
-} from '../game/entities/pools';
-import type { GameMode } from '../game/input/inputController';
 import {
-  createAmphiVisualState,
-  drawAmphiLarva,
-  type AmphiVisualState
-} from './art/characterArt';
+  drawVariant,
+  drawLeviathan,
+  drawEnvironment,
+  drawEvolution,
+  type VoyageFrame
+} from './art/voyageArt';
+import type { PlayerState } from '../game/core/types';
+import type { CurrentEntity, HazardEntity, PlanktonEntity, WorldSlice } from '../game/core/worldGen';
+import type { FloatingTextEntry, ParticleEntry, PulseWaveEntry } from '../game/entities/pools';
+import type { GameMode } from '../game/input/inputController';
+import { createAmphiVisualState, drawAmphiLarva, type AmphiVisualState } from './art/characterArt';
 import {
   drawHazard,
   evaluateHazardVisualLighting,
@@ -67,7 +61,7 @@ export interface CanvasViewportMetrics {
  * - `CanvasRenderer` must never mutate this object or any nested entity/array.
  * - `CanvasRenderer` must never retain references to this object or its arrays after `render()` returns.
  */
-export interface CanvasRenderFrameState {
+export interface CanvasRenderFrameState extends VoyageFrame {
   readonly mode: GameMode;
   readonly time: number;
   readonly trauma: number;
@@ -266,10 +260,14 @@ export class CanvasRenderer {
     ctx.globalAlpha = 1;
 
     if (frame.mode !== 'title') {
-      this.renderCurrents(ctx, frame, viewW);
-      this.renderTunnelWalls(ctx, frame);
-      this.renderSafeGapBeacon(ctx, frame);
-      this.renderPlankton(ctx, frame);
+      if (frame.boss) drawLeviathan(ctx, frame.boss, viewW, this.viewH);
+      else {
+        this.renderCurrents(ctx, frame, viewW);
+        this.renderTunnelWalls(ctx, frame);
+        drawEnvironment(ctx, frame, viewW, this.viewH);
+        this.renderSafeGapBeacon(ctx, frame);
+        this.renderPlankton(ctx, frame);
+      }
     }
 
     // Sonar Waves illuminate the corridor behind creatures so rings never slice across hazard or player silhouettes
@@ -283,7 +281,7 @@ export class CanvasRenderer {
     this.renderParticles(ctx, frame);
 
     // Player Bioluminescent Creature
-    if (!frame.pendingGameOver || frame.defeatTimer > 0.25) {
+    if (frame.mode !== 'title' && (!frame.pendingGameOver || frame.defeatTimer > 0.25)) {
       this.renderPlayer(ctx, frame);
     }
 
@@ -417,7 +415,12 @@ export class CanvasRenderer {
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.moveTo(curr.rightX, curr.y);
-          ctx.quadraticCurveTo(curr.rightX - 18, curr.y - 10 + sway, curr.rightX - 26, curr.y - 24 + sway);
+          ctx.quadraticCurveTo(
+            curr.rightX - 18,
+            curr.y - 10 + sway,
+            curr.rightX - 26,
+            curr.y - 24 + sway
+          );
           ctx.stroke();
         }
       }
@@ -548,7 +551,8 @@ export class CanvasRenderer {
         const vis = evaluateHazardVisualLighting(h, px, py, viewH, pulses, this.hazardRenderCtx);
         if (vis <= 0.02) continue;
 
-        drawHazard(ctx, h, vis, this.hazardRenderCtx);
+        if (h.type === 'jellyfish' && h.species) drawVariant(ctx, h, vis);
+        else drawHazard(ctx, h, vis, this.hazardRenderCtx);
       }
     } finally {
       // Never retain a reference to frame.palette after render() returns
@@ -606,6 +610,7 @@ export class CanvasRenderer {
   }
 
   private renderPlayer(ctx: CanvasRenderingContext2D, frame: CanvasRenderFrameState): void {
+    drawEvolution(ctx, frame);
     drawAmphiLarva(ctx, frame, this.amphiVisualState);
   }
 

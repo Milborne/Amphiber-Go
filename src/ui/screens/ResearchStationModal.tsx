@@ -48,21 +48,21 @@ export const ResearchStationModal = memo(function ResearchStationModal({
   const sonarRevPct = Math.round(mods.sonarRevealMult * 100);
   const sonarStatText =
     sonarCost !== null
-      ? `${sonarReachPct}% → ${sonarReachPct + 12}% reach · ${sonarRevPct}% → ${sonarRevPct + 14}% reveal`
-      : `${sonarReachPct}% reach · ${sonarRevPct}% reveal (Max)`;
+      ? `${sonarReachPct}% → ${sonarReachPct + 12}% alcance · ${sonarRevPct}% → ${sonarRevPct + 14}% duración`
+      : `${sonarReachPct}% alcance · ${sonarRevPct}% duración (Máx.)`;
 
   const regenCost = AmphiberCore.getUpgradeCost('regen', upgrades.regen);
   const nextRegen = (CONFIG.ENERGY_REGEN_PER_SEC * (1 + (upgrades.regen + 1) * 0.22)).toFixed(1);
   const regenStatText =
     regenCost !== null
-      ? `${mods.regenPerSec.toFixed(1)} → ${nextRegen}/s regen · +${mods.planktonEnergy} → +${mods.planktonEnergy + 2}/plankton`
-      : `${mods.regenPerSec.toFixed(1)}/s regen · +${mods.planktonEnergy}/plankton (Max)`;
+      ? `${mods.regenPerSec.toFixed(1)} → ${nextRegen}/s recarga · +${mods.planktonEnergy} → +${mods.planktonEnergy + 2}/plancton`
+      : `${mods.regenPerSec.toFixed(1)}/s recarga · +${mods.planktonEnergy}/plancton (Máx.)`;
 
   const armorCost = AmphiberCore.getUpgradeCost('armor', upgrades.armor);
   const armorStatText =
     armorCost !== null
-      ? `${mods.maxLives} → ${mods.maxLives + 1} hull · ${mods.invulnDuration.toFixed(2)}s → ${(mods.invulnDuration + 0.25).toFixed(2)}s shield`
-      : `${mods.maxLives} hull · ${mods.invulnDuration.toFixed(2)}s shield (Max)`;
+      ? `${mods.maxLives} → ${mods.maxLives + 1} vidas · ${mods.invulnDuration.toFixed(2)}s → ${(mods.invulnDuration + 0.25).toFixed(2)}s protección`
+      : `${mods.maxLives} vidas · ${mods.invulnDuration.toFixed(2)}s protección (Máx.)`;
 
   const handleBuy = (upgradeId: UpgradeId) => (e: MouseEvent<HTMLButtonElement>): void => {
     e.stopPropagation();
@@ -121,9 +121,9 @@ export const ResearchStationModal = memo(function ResearchStationModal({
             </svg>
             <div className="shop-heading-wrap">
               <h2 className="shop-title" id="shop-heading">
-                Research Station
+                Laboratorio
               </h2>
-              <p className="shop-subtitle">Permanent bio-acoustic upgrades</p>
+              <p className="shop-subtitle">Mejoras permanentes</p>
             </div>
           </div>
           <div className="shop-bank">
@@ -134,12 +134,12 @@ export const ResearchStationModal = memo(function ResearchStationModal({
             >
               {planktonBank}
             </span>
-            <span className="shop-bank-label">Plankton pts</span>
+            <span className="shop-bank-label">pts de plancton</span>
           </div>
         </div>
 
         <div className="shop-list" id="shop-list">
-          {/* Upgrade 1: Sonar Power */}
+          {/* Upgrade 1: Potencia del sonar */}
           <div
             className={flashingUpgrade === 'sonar' ? 'shop-row bought-flash' : 'shop-row'}
             data-upgrade-row="sonar"
@@ -167,13 +167,13 @@ export const ResearchStationModal = memo(function ResearchStationModal({
               </svg>
               <div className="shop-details">
                 <div className="shop-name-line">
-                  <span className="shop-name">Sonar Power</span>
+                  <span className="shop-name">Potencia del sonar</span>
                   <span className="shop-lvl" id="shop-lvl-sonar">
-                    Lv {upgrades.sonar}/{UPGRADES.sonar.maxLevel}
+                    Nv. {upgrades.sonar}/{UPGRADES.sonar.maxLevel}
                   </span>
                 </div>
                 <p className="shop-desc">
-                  Wider echo wave reach and longer bioluminescent reveal.
+                  Aumenta el alcance y la duración del eco.
                 </p>
                 <span className="shop-stat-preview" id="shop-stat-sonar">
                   {sonarStatText}
@@ -195,16 +195,16 @@ export const ResearchStationModal = memo(function ResearchStationModal({
               disabled={sonarCost === null || planktonBank < sonarCost}
               aria-label={
                 sonarCost === null
-                  ? 'Sonar Power maxed out'
-                  : `Upgrade Sonar Power for ${sonarCost} plankton points`
+                  ? 'Potencia del sonar al máximo'
+                  : `Mejorar potencia del sonar por ${sonarCost} pts de plancton`
               }
               onClick={handleBuy('sonar')}
             >
-              {sonarCost === null ? 'Maxed' : `${sonarCost} pts`}
+              {sonarCost === null ? 'Máx.' : `${sonarCost} pts`}
             </button>
           </div>
 
-          {/* Upgrade 2: Energy Regen */}
+          {/* Upgrade 2: Recarga */}
           <div
             className={flashingUpgrade === 'regen' ? 'shop-row bought-flash' : 'shop-row'}
             data-upgrade-row="regen"
@@ -229,13 +229,13 @@ export const ResearchStationModal = memo(function ResearchStationModal({
               </svg>
               <div className="shop-details">
                 <div className="shop-name-line">
-                  <span className="shop-name">Energy Regen</span>
+                  <span className="shop-name">Recarga</span>
                   <span className="shop-lvl" id="shop-lvl-regen">
-                    Lv {upgrades.regen}/{UPGRADES.regen.maxLevel}
+                    Nv. {upgrades.regen}/{UPGRADES.regen.maxLevel}
                   </span>
                 </div>
                 <p className="shop-desc">
-                  Faster passive echo recovery and richer plankton energy.
+                  Recupera más energía al nadar y al comer.
                 </p>
                 <span className="shop-stat-preview" id="shop-stat-regen">
                   {regenStatText}
@@ -257,16 +257,16 @@ export const ResearchStationModal = memo(function ResearchStationModal({
               disabled={regenCost === null || planktonBank < regenCost}
               aria-label={
                 regenCost === null
-                  ? 'Energy Regen maxed out'
-                  : `Upgrade Energy Regen for ${regenCost} plankton points`
+                  ? 'Recarga al máximo'
+                  : `Mejorar recarga por ${regenCost} pts de plancton`
               }
               onClick={handleBuy('regen')}
             >
-              {regenCost === null ? 'Maxed' : `${regenCost} pts`}
+              {regenCost === null ? 'Máx.' : `${regenCost} pts`}
             </button>
           </div>
 
-          {/* Upgrade 3: Hull Armor */}
+          {/* Upgrade 3: Armadura */}
           <div
             className={flashingUpgrade === 'armor' ? 'shop-row bought-flash' : 'shop-row'}
             data-upgrade-row="armor"
@@ -291,13 +291,13 @@ export const ResearchStationModal = memo(function ResearchStationModal({
               </svg>
               <div className="shop-details">
                 <div className="shop-name-line">
-                  <span className="shop-name">Hull Armor</span>
+                  <span className="shop-name">Armadura</span>
                   <span className="shop-lvl" id="shop-lvl-armor">
-                    Lv {upgrades.armor}/{UPGRADES.armor.maxLevel}
+                    Nv. {upgrades.armor}/{UPGRADES.armor.maxLevel}
                   </span>
                 </div>
                 <p className="shop-desc">
-                  Reinforced outer membrane adding extra hull durability and longer impact shield.
+                  Añade vidas y prolonga la protección tras un golpe.
                 </p>
                 <span className="shop-stat-preview" id="shop-stat-armor">
                   {armorStatText}
@@ -319,12 +319,12 @@ export const ResearchStationModal = memo(function ResearchStationModal({
               disabled={armorCost === null || planktonBank < armorCost}
               aria-label={
                 armorCost === null
-                  ? 'Hull Armor maxed out'
-                  : `Upgrade Hull Armor for ${armorCost} plankton points`
+                  ? 'Armadura al máximo'
+                  : `Mejorar armadura por ${armorCost} pts de plancton`
               }
               onClick={handleBuy('armor')}
             >
-              {armorCost === null ? 'Maxed' : `${armorCost} pts`}
+              {armorCost === null ? 'Máx.' : `${armorCost} pts`}
             </button>
           </div>
         </div>
@@ -336,7 +336,7 @@ export const ResearchStationModal = memo(function ResearchStationModal({
             id="btn-shop-back"
             onClick={handleClose}
           >
-            {shopReturnMode === 'title' ? 'Main Menu' : 'Back'}
+            {shopReturnMode === 'title' ? 'Menú principal' : 'Volver'}
           </button>
           <button
             type="button"
@@ -345,7 +345,7 @@ export const ResearchStationModal = memo(function ResearchStationModal({
             data-start="true"
             onClick={handleDive}
           >
-            Dive Now
+            Sumergirse
           </button>
         </div>
       </div>

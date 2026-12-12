@@ -47,7 +47,7 @@ export const GameOverModal = memo(function GameOverModal({
     onReturnToTitle?.();
   };
 
-  const displayBiome = lastRun ? lastRun.biomeName : 'Turquoise Reef';
+  const displayBiome = lastRun ? lastRun.biomeName : 'Arrecife Turquesa';
   const displayDepth = lastRun ? lastRun.depth : 0;
   const displayBest = lastRun ? lastRun.bestDepth : bestDepth;
   const displayScore = lastRun ? lastRun.score : 0;
@@ -55,9 +55,9 @@ export const GameOverModal = memo(function GameOverModal({
   const isNewRecord = Boolean(lastRun && lastRun.isNewBestDepth);
   const bankNote = lastRun
     ? lastRun.bonusPoints > 0
-      ? `+${lastRun.bonusPoints} pts collected · ${planktonBank} pts in Research Bank`
-      : `Research Bank: ${planktonBank} pts`
-    : `Plankton Bank: ${planktonBank} pts`;
+      ? `+${lastRun.bonusPoints} pts obtenidos · ${planktonBank} pts disponibles`
+      : `Reserva · ${planktonBank} pts`
+    : `Reserva · ${planktonBank} pts`;
 
   return (
     <section
@@ -73,7 +73,7 @@ export const GameOverModal = memo(function GameOverModal({
         aria-labelledby="gameover-heading"
       >
         <h2 className="modal-title" id="gameover-heading">
-          Lost to the Deep
+          {lastRun?.reward?.label ?? 'Fin de inmersión'}
         </h2>
         <p className="modal-subtitle" id="end-biome-reached">
           {displayBiome}
@@ -83,12 +83,12 @@ export const GameOverModal = memo(function GameOverModal({
           <div className="end-depth-num" id="end-depth" data-testid="end-depth">
             {displayDepth} m
           </div>
-          <div className="end-depth-label">Depth Reached</div>
+          <div className="end-depth-label">Profundidad</div>
           <div
             className={isNewRecord ? 'new-record-note visible' : 'new-record-note'}
             id="end-new-record"
           >
-            New Best Depth
+            Nuevo récord
           </div>
         </div>
 
@@ -97,24 +97,25 @@ export const GameOverModal = memo(function GameOverModal({
             <span className="stat-val" id="end-best" data-testid="end-best">
               {displayBest} m
             </span>
-            <span className="stat-key">Best</span>
+            <span className="stat-key">Récord ∞</span>
           </div>
           <div className="stat-item">
             <span className="stat-val" id="end-score">
               {displayScore}
             </span>
-            <span className="stat-key">Score</span>
+            <span className="stat-key">Puntos</span>
           </div>
           <div className="stat-item">
             <span className="stat-val" id="end-plankton">
               {displayPlankton}
             </span>
-            <span className="stat-key">Plankton</span>
+            <span className="stat-key">Plancton</span>
           </div>
         </div>
 
         <p className="end-bank-note" id="end-bank-note">
           {bankNote}
+          {lastRun?.reward && <><br/>{lastRun.reward.points>0 && 'Pase +'+lastRun.reward.points+' pts · '}+{lastRun.reward.xp} XP · {lastRun.reward.progress}</>}
         </p>
 
         <div className="modal-actions">
@@ -125,7 +126,7 @@ export const GameOverModal = memo(function GameOverModal({
             data-start="true"
             onClick={handleRestart}
           >
-            Tap to dive again
+            Volver a jugar
           </button>
           <button
             type="button"
@@ -141,13 +142,13 @@ export const GameOverModal = memo(function GameOverModal({
               <path d="M5 17h14M7 17V9a5 5 0 0 1 10 0v8M12 4V2M9 11h6" />
               <circle cx="12" cy="11" r="2.2" />
             </svg>
-            <span>Research Station</span>
+            <span>Laboratorio</span>
             <span
               className="station-ready-note"
               id="end-station-note"
               style={hasAffordableUpgrade ? undefined : { display: 'none' }}
             >
-              · Upgrade Ready
+              · Mejora lista
             </span>
           </button>
           <button
@@ -156,10 +157,10 @@ export const GameOverModal = memo(function GameOverModal({
             id="btn-gameover-menu"
             onClick={handleMenu}
           >
-            Main Menu
+            Menú principal
           </button>
           <span className="tap-restart-hint">
-            Press Space, Enter, or tap outside to dive again
+            Espacio o Intro para repetir
           </span>
         </div>
       </div>

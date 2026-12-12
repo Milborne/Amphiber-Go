@@ -37,6 +37,7 @@ export interface BiomeToastSnapshot {
  * Summary of the most recently completed dive for the Game Over screen.
  */
 export interface RunSummarySnapshot {
+  readonly reward?: ReturnType<typeof import('../core/campaign').settle>;
   readonly depth: number;
   readonly score: number;
   readonly bestDepth: number;
@@ -53,6 +54,8 @@ export interface RunSummarySnapshot {
  * display values change and subject to throttling.
  */
 export interface HudSnapshot {
+  readonly boss?: boolean;
+  readonly seconds?: number;
   readonly mode: GameMode;
   readonly depth: number;
   readonly biomeId: BiomeId;

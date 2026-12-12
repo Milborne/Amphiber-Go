@@ -29,13 +29,13 @@ test('entry HTML has zero external CDN library dependencies and boots React + ex
   assert.equal(html.includes('ABYSSAL_CORE_START'), false, 'Inline core duplication must be removed');
 });
 
-test('biomes transition every 500 meters across all 4 biomes', () => {
-  assert.equal(core.getBiome(0).name, 'Turquoise Reef');
-  assert.equal(core.getBiome(499).name, 'Turquoise Reef');
-  assert.equal(core.getBiome(500).name, 'Green Kelp Forest');
-  assert.equal(core.getBiome(1000).name, 'Reddish Volcanic Rift');
-  assert.equal(core.getBiome(1500).name, 'Violet Abyss');
-  assert.equal(core.getBiome(2000).name, 'Turquoise Reef');
+test('biomes transition every 500 meters across all 6 biomes', () => {
+  assert.equal(core.getBiome(0).name, 'Arrecife Turquesa');
+  assert.equal(core.getBiome(499).name, 'Arrecife Turquesa');
+  assert.equal(core.getBiome(500).name, 'Bosque de Kelp');
+  assert.equal(core.getBiome(1000).name, 'Fisura Volcánica');
+  assert.equal(core.getBiome(1500).name, 'Abismo Violeta');
+  assert.equal(core.getBiome(2000).name, 'Catedral de Cristal');
 });
 
 test('difficulty ramps up progressively with depth', () => {

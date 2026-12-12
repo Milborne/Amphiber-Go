@@ -25,7 +25,7 @@ export interface GameplayHudProps {
 
 export const GameplayHud = memo(function GameplayHud({
   depth = 0,
-  biomeName = 'Turquoise Reef',
+  biomeName = 'Arrecife Turquesa',
   score = 0,
   stealthStreak = 1,
   bestDepth = 0,
@@ -56,7 +56,7 @@ export const GameplayHud = memo(function GameplayHud({
   };
 
   const arcFillColor = isBlind ? '#ff617d' : isCharging ? '#f06eff' : '#48f0ff';
-  const energyStatusText = isBlind ? 'Blind' : isCharging ? 'Charging' : 'Echo';
+  const energyStatusText = isBlind ? 'Sin energía' : isCharging ? 'Cargando' : 'Eco';
   const chargeSpan = isCharging
     ? Math.min(energy, CONFIG.TAP_PULSE_COST + chargeRatio * CONFIG.CHARGE_EXTRA_COST)
     : 0;
@@ -111,7 +111,7 @@ export const GameplayHud = memo(function GameplayHud({
               className={stealthStreak > 1 ? 'hud-stealth active' : 'hud-stealth'}
               id="hud-stealth"
             >
-              Stealth ×{Math.max(2, stealthStreak)}
+              Sigilo ×{Math.max(2, stealthStreak)}
             </span>
           </div>
         </div>
@@ -119,7 +119,7 @@ export const GameplayHud = memo(function GameplayHud({
         <div className="hud-right-cluster">
           <div className="hud-top-actions">
             <div className="hud-best">
-              <span>Best</span>
+              <span>Récord ∞</span>
               <strong id="hud-best">{bestDepth} m</strong>
             </div>
             <div className="hud-icon-group">
@@ -134,7 +134,7 @@ export const GameplayHud = memo(function GameplayHud({
                 className="icon-btn"
                 id="btn-pause"
                 aria-label="Pause game"
-                title="Pause (P)"
+                title="Pausa (P)"
                 tabIndex={-1}
                 onClick={handlePauseClick}
               >
@@ -147,8 +147,8 @@ export const GameplayHud = memo(function GameplayHud({
                 type="button"
                 className="icon-btn"
                 id="btn-menu-hud"
-                aria-label="Main Menu"
-                title="Main Menu"
+                aria-label="Menú principal"
+                title="Menú principal"
                 tabIndex={-1}
                 onClick={handleMenuClick}
               >
@@ -178,7 +178,7 @@ export const GameplayHud = memo(function GameplayHud({
           id="tutorial-banner"
           role="status"
         >
-          Glide to move · Tap or Space to echo · Hold for charged pulse
+          Arrastra para nadar · Toca para eco · Mantén y suelta para usar tu habilidad
         </div>
         <div className="energy-arc-wrap" aria-label="Echo energy">
           <svg className="energy-arc-svg" viewBox="0 0 260 54" aria-hidden="true">

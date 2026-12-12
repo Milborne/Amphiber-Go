@@ -1,3 +1,4 @@
+import {Voyage} from './Voyage';
 import { memo, type MouseEvent } from 'react';
 import { MuteIconButton } from '../components/MuteIconButton';
 
@@ -41,7 +42,7 @@ export const TitleScreen = memo(function TitleScreen({
         <div className="title-best-record" id="title-best-record">
           {bestDepth > 0 && (
             <>
-              Best Dive <strong>{bestDepth} m</strong>
+              Récord infinito <strong>{bestDepth} m</strong>
             </>
           )}
           {bestDepth > 0 && planktonBank > 0 && (
@@ -57,7 +58,7 @@ export const TitleScreen = memo(function TitleScreen({
               <span style={{ color: 'var(--accent-gold)', fontWeight: 700 }}>
                 {planktonBank}
               </span>{' '}
-              Plankton pts
+              pts de plancton
             </>
           )}
         </div>
@@ -102,11 +103,14 @@ export const TitleScreen = memo(function TitleScreen({
               strokeOpacity="0.68"
               strokeWidth="1.6"
             />
-            <circle r="18" fill="url(#coreGlow)" />
-            <path
-              d="M 0 -7 C 4.5 -2, 5 4, 0 8 C -5 4, -4.5 -2, 0 -7 Z"
-              fill="#e8ffff"
-            />
+            <g className="mascot" stroke="#52f9ff" strokeWidth="2">
+              <path d="M-13 0Q-33 -3 -30 -18Q-16 -15 -10 -8M13 0Q33 -3 30 -18Q16 -15 10 -8" fill="#1a8cac"/>
+              <ellipse rx="22" ry="19" fill="url(#coreGlow)"/>
+              {[-1,1].map(side=><g key={side} transform={`translate(${side*9} -2)`} stroke="#06243a">
+                <circle r="9" fill="#fff"/><circle r="5" fill="#06243a"/><circle cx="-2" cy="-2" r="2" fill="white" stroke="none"/>
+              </g>)}
+              <path d="M-4 9 Q0 14 4 9" stroke="#06243a"/>
+            </g>
           </g>
           <text
             x="210"
@@ -126,13 +130,13 @@ export const TitleScreen = memo(function TitleScreen({
             fill="#48f0ff"
             fontSize="19"
             fontWeight="600"
-            letterSpacing="15"
+            letterSpacing="5"
           >
-            GO
+            ECHO DEL ABISMO
           </text>
         </svg>
 
-        <p className="title-tagline">Listen to the dark</p>
+        <Voyage/>
 
         <div className="title-cta-stack">
           <button
@@ -142,7 +146,7 @@ export const TitleScreen = memo(function TitleScreen({
             data-start="true"
             onClick={handleStartClick}
           >
-            Dive Into the Abyss
+            Sumergirse
           </button>
           <button
             type="button"
@@ -154,20 +158,20 @@ export const TitleScreen = memo(function TitleScreen({
               <path d="M5 17h14M7 17V9a5 5 0 0 1 10 0v8M12 4V2M9 11h6" />
               <circle cx="12" cy="11" r="2.2" />
             </svg>
-            <span>Research Station</span>
+            <span>Laboratorio</span>
             <span
               className="station-ready-note"
               id="title-station-note"
               style={hasAffordableUpgrade ? undefined : { display: 'none' }}
             >
-              · Upgrade Ready
+              · Mejora lista
             </span>
           </button>
         </div>
       </div>
 
       <div className="control-hint">
-        Drag or WASD Move · Tap or Space Echo Pulse · Hold Charged Pulse · P Pause · R Restart
+        Arrastra o usa WASD para nadar · Toca o pulsa Espacio para emitir un eco · Mantén y suelta para activar tu habilidad
       </div>
     </section>
   );
