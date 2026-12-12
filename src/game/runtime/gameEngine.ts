@@ -1,4 +1,12 @@
 import { DEFAULT_SETTINGS } from '../meta/metaStore';
+import {
+  creatureCollides,
+  isCreatureHarmful,
+  reactCreatureToPulse,
+  stepCreature,
+  type CreatureContext
+} from '../systems/creatures';
+import { isCreature, type CreatureEntity } from '../core/worldGen';
 import { deepEqual } from './deepEqual';
 import {
   BIOMES,
@@ -184,6 +192,28 @@ interface InternalSimulationState {
   dashVx: number;
   dashVy: number;
   abilityFlash: number;
+  projectiles: ProjectileEntity[];
+  inks: InkCloudEntity[];
+  /** Highest danger level observed this frame (0..3) for adaptive music & HUD. */
+  danger: number;
+}
+
+export interface ProjectileEntity {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  radius: number;
+  rgb: readonly [number, number, number];
+}
+
+export interface InkCloudEntity {
+  x: number;
+  y: number;
+  r: number;
+  life: number;
+  maxLife: number;
 }
 
 interface BestRecord {
@@ -272,7 +302,22 @@ export class GameEngine {
     energy: number;
     stealthStreak: number;
     timeSincePulse: number;
+    camAngle: number;
+    evolution: EvolutionId;
+    shieldTimer: number;
+    dashTimer: number;
+    abilityFlash: number;
+    projectiles: ProjectileEntity[];
+    inks: InkCloudEntity[];
+    darkness: number;
+    depth: number;
+    biomeIdx: number;
+    danger: number;
+    reducedFlashes: boolean;
+    screenShake: boolean;
+    quality: 'auto' | 'high' | 'low';
   } | null = null;
+  private darknessSmoothed = 0.34;
 
   constructor(options: GameEngineOptions = {}) {
     this.nowFn = options.now ?? (() => Date.now());
@@ -394,7 +439,10 @@ export class GameEngine {
       dashTimer: 0,
       dashVx: 0,
       dashVy: 0,
-      abilityFlash: 0
+      abilityFlash: 0,
+      projectiles: [],
+      inks: [],
+      danger: 0
     };
 
     this.inputController = new InputController({
@@ -440,7 +488,21 @@ export class GameEngine {
       input: { charging: false, chargeRatio: 0 },
       energy: this.state.energy,
       stealthStreak: this.state.stealthStreak,
-      timeSincePulse: this.state.timeSincePulse
+      timeSincePulse: this.state.timeSincePulse,
+      camAngle: 0,
+      evolution: this.state.evolution,
+      shieldTimer: 0,
+      dashTimer: 0,
+      abilityFlash: 0,
+      projectiles: this.state.projectiles,
+      inks: this.state.inks,
+      darkness: this.darknessSmoothed,
+      depth: 0,
+      biomeIdx: 0,
+      danger: 0,
+      reducedFlashes: false,
+      screenShake: true,
+      quality: 'auto'
     };
 
     this.initialized = true;
@@ -496,6 +558,8 @@ export class GameEngine {
     const safeH = Number.isFinite(height) && height > 0 ? height : 720;
     this.viewW = safeW;
     this.viewH = safeH;
+    this.creatureCtx.viewW = safeW;
+    this.creatureCtx.viewH = safeH;
 
     if (!this.state) return;
 
@@ -661,6 +725,8 @@ export class GameEngine {
     this.state.hazards.length = 0;
     this.state.plankton.length = 0;
     this.state.currents.length = 0;
+    this.state.projectiles.length = 0;
+    this.state.inks.length = 0;
     this.pools.resetAll();
 
     // Clear transient combat/defeat/toast timers and restore title presentation state
@@ -1209,6 +1275,12 @@ export class GameEngine {
       // Stunned creatures (Prism Echo) drift harmlessly until they recover
       if (h.stun !== undefined && h.stun > 0) {
         h.stun = Math.max(0, h.stun - dt);
+        if (isCreature(h)) {
+          h.homeY -= scrollDy;
+          h.targetY -= scrollDy;
+        } else if (h.type === 'jellyfish') {
+          h.targetY -= scrollDy;
+        }
         if (h.y < -80 || h.y > this.viewH + 220) state.hazards.splice(i, 1);
         continue;
       }
@@ -1291,10 +1363,23 @@ export class GameEngine {
         }
       }
 
+      if (isCreature(h)) {
+        h.homeY -= scrollDy;
+        h.targetY -= scrollDy;
+        this.creatureCtx.dt = dt;
+        this.creatureCtx.playerX = state.player.x;
+        this.creatureCtx.playerY = state.player.y;
+        this.creatureCtx.narrow = diff.narrowFactor;
+        stepCreature(h, this.creatureCtx);
+      }
+
       // Collision with Player
       const distToPlayer = Math.hypot(h.x - state.player.x, h.y - state.player.y);
-      const hitDist = CONFIG.PLAYER_RADIUS + h.radius - 3;
-      if (distToPlayer < hitDist) {
+      const playerR = EVOLUTIONS[state.evolution].radius;
+      const collides = isCreature(h)
+        ? isCreatureHarmful(h) && creatureCollides(h, state.player.x, state.player.y, playerR)
+        : distToPlayer < playerR + h.radius - 3;
+      if (collides) {
         h.reveal = 1;
         const nx = (state.player.x - h.x) / (distToPlayer || 1);
         const ny = (state.player.y - h.y) / (distToPlayer || 1);
@@ -1306,6 +1391,30 @@ export class GameEngine {
       }
     }
 
+    // Shockwave projectiles (pistol shrimp, sentinels, bosses)
+    for (let i = state.projectiles.length - 1; i >= 0; i--) {
+      const pr = state.projectiles[i];
+      pr.x += pr.vx * dt;
+      pr.y += pr.vy * dt - scrollDy;
+      pr.life -= dt;
+      if (Math.hypot(pr.x - state.player.x, pr.y - state.player.y) < pr.radius + EVOLUTIONS[state.evolution].radius) {
+        this.hurtPlayer(Math.sign(pr.vx) || 0, Math.sign(pr.vy) || 0);
+        pr.life = 0;
+      }
+      if (pr.life <= 0 || pr.y < -60 || pr.y > this.viewH + 60 || pr.x < -60 || pr.x > this.viewW + 60) {
+        state.projectiles.splice(i, 1);
+      }
+    }
+    for (let i = state.inks.length - 1; i >= 0; i--) {
+      const ink = state.inks[i];
+      ink.y -= scrollDy;
+      ink.life -= dt;
+      ink.r += dt * 18;
+      if (ink.life <= 0 || ink.y < -ink.r) state.inks.splice(i, 1);
+    }
+
+    state.danger = this.computeDanger();
+
     // Update Active Sonar Pulses
     this.pools.pulses.update(dt, scrollDy * 0.55, this.boundApplyPulseToWorld);
 
@@ -1313,6 +1422,75 @@ export class GameEngine {
     this.pools.texts.update(dt);
 
     this.publishSnapshot(discreteUiTransition);
+  }
+
+  /* =====================================================================
+     CREATURES, WARNINGS & DANGER
+     ===================================================================== */
+
+  private readonly creatureCtx: CreatureContext & {
+    dt: number;
+    playerX: number;
+    playerY: number;
+    narrow: number;
+    viewW: number;
+    viewH: number;
+  } = {
+    dt: 0,
+    playerX: 0,
+    playerY: 0,
+    viewW: 1280,
+    viewH: 720,
+    narrow: 0,
+    random: () => this.randomFn(),
+    spawnProjectile: (x, y, vx, vy, rgb) => {
+      if (!this.state || this.state.projectiles.length > 40) return;
+      this.state.projectiles.push({ x, y, vx, vy, life: 2.4, radius: 7, rgb });
+    },
+    spawnInk: (x, y) => {
+      if (!this.state || this.state.inks.length > 8) return;
+      this.state.inks.push({ x, y, r: 40, life: 4.5, maxLife: 4.5 });
+    },
+    onTelegraph: (h: CreatureEntity) => {
+      this.warnTelegraph(h.x, h.y);
+    }
+  };
+
+  /** Audible + optional haptic warning when a creature starts preparing an attack. */
+  protected warnTelegraph(x: number, y: number): void {
+    if (!this.state || !this.audio) return;
+    const dist = Math.hypot(x - this.state.player.x, y - this.state.player.y);
+    if (dist > Math.max(this.viewW, this.viewH) * 0.8) return;
+    const pan = Math.max(-1, Math.min(1, (x - this.state.player.x) / (this.viewW * 0.5)));
+    const audio = this.audio as unknown as { playWarning?: (pan: number, intensity: number) => void };
+    if (typeof audio.playWarning === 'function') {
+      audio.playWarning(pan, Math.max(0.2, 1 - dist / 600));
+    }
+    if (dist < 240) this.vibrate('warning', 350);
+  }
+
+  /** 0 = calm, 1 = creatures near, 2 = attack being prepared nearby, 3 = boss / imminent threat. */
+  protected computeDanger(): number {
+    const state = this.state;
+    if (!state) return 0;
+    let danger = 0;
+    const px = state.player.x;
+    const py = state.player.y;
+    for (let i = 0; i < state.hazards.length; i++) {
+      const h = state.hazards[i];
+      const d = Math.hypot(h.x - px, h.y - py);
+      if (d > 320) continue;
+      const tele = isCreature(h)
+        ? h.telegraph > 0 || h.state === 'attack'
+        : h.type === 'jellyfish'
+          ? h.alert > 0.3
+          : h.type === 'sleeper'
+            ? h.awake && (h.telegraph > 0 || h.dashing)
+            : h.triggered;
+      danger = Math.max(danger, tele ? (d < 200 ? 2 : 1) : d < 180 ? 1 : 0);
+    }
+    if (state.projectiles.length > 0) danger = Math.max(danger, 2);
+    return danger;
   }
 
   /* =====================================================================
@@ -1524,6 +1702,26 @@ export class GameEngine {
     cache.energy = this.state.energy;
     cache.stealthStreak = this.state.stealthStreak;
     cache.timeSincePulse = this.state.timeSincePulse;
+    cache.camAngle = this.state.camAngle;
+    cache.evolution = this.state.evolution;
+    cache.shieldTimer = this.state.shieldTimer;
+    cache.dashTimer = this.state.dashTimer;
+    cache.abilityFlash = this.state.abilityFlash;
+    cache.projectiles = this.state.projectiles;
+    cache.inks = this.state.inks;
+    const targetDark =
+      this.state.mode === 'title'
+        ? 0.2
+        : Math.min(0.92, (BIOMES[this.state.biomeIdx] || BIOMES[0]).darkness + Math.min(0.14, this.state.depthMeters / 22000));
+    this.darknessSmoothed += (targetDark - this.darknessSmoothed) * 0.02;
+    cache.darkness = this.darknessSmoothed;
+    cache.depth = this.state.depthMeters;
+    cache.biomeIdx = this.state.biomeIdx;
+    cache.danger = this.state.danger;
+    const settings = this.metaStore ? this.metaStore.get().settings : DEFAULT_SETTINGS;
+    cache.reducedFlashes = settings.reducedFlashes;
+    cache.screenShake = settings.screenShake;
+    cache.quality = settings.quality;
     return cache;
   }
 
@@ -1722,6 +1920,8 @@ export class GameEngine {
     this.state.hazards.length = 0;
     this.state.plankton.length = 0;
     this.state.currents.length = 0;
+    this.state.projectiles.length = 0;
+    this.state.inks.length = 0;
     this.pools.resetAll();
 
     this.state.depthMeters = 0;
@@ -1963,6 +2163,12 @@ export class GameEngine {
 
         if (wave.isCoral && h.type === 'coral') continue;
 
+        if (isCreature(h)) {
+          if (h.stun !== undefined && h.stun > 0 && h.type !== 'sentinel') continue;
+          reactCreatureToPulse(h, wave, this.creatureCtx);
+          continue;
+        }
+
         const reaction = AmphiberCore.reactHazardToPulse(
           h,
           wave.x,
@@ -1973,13 +2179,17 @@ export class GameEngine {
 
         if (h.type === 'jellyfish' && 'alert' in reaction) {
           h.alert = reaction.alert;
-          if (h.telegraph <= 0) h.telegraph = reaction.telegraph;
+          if (h.telegraph <= 0) {
+            h.telegraph = reaction.telegraph;
+            this.warnTelegraph(h.x, h.y);
+          }
           h.targetX = reaction.targetX;
           h.targetY = reaction.targetY;
           h.agitation = reaction.agitation;
         } else if (h.type === 'sleeper' && !h.awake && 'dashVx' in reaction) {
           h.awake = true;
           h.telegraph = reaction.telegraph;
+          this.warnTelegraph(h.x, h.y);
           h.dashVx = reaction.dashVx;
           h.dashVy = reaction.dashVy;
           h.angle = Math.atan2(h.dashVy, h.dashVx);
@@ -1987,6 +2197,7 @@ export class GameEngine {
           h.triggered = true;
           h.telegraph = reaction.telegraph;
           h.cooldown = reaction.cooldown;
+          this.warnTelegraph(h.x, h.y);
         }
       }
     }

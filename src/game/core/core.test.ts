@@ -44,15 +44,17 @@ test('math helpers clamp, lerp, clampDt, and normalize angles accurately', () =>
   assert.ok(Math.abs(normalizeAngleDelta(-Math.PI * 1.5) - Math.PI * 0.5) < 1e-12);
 });
 
-test('biomes transition every 500 meters across all 4 biomes', () => {
-  assert.equal(BIOMES.length, 4);
+test('biomes transition every 500 meters across all 6 main biomes', () => {
+  assert.equal(BIOMES.length, 7);
   assert.equal(getBiomeIndex(-100), 0);
   assert.equal(getBiome(0).name, 'Turquoise Reef');
   assert.equal(getBiome(499).name, 'Turquoise Reef');
   assert.equal(getBiome(500).name, 'Green Kelp Forest');
   assert.equal(getBiome(1000).name, 'Reddish Volcanic Rift');
   assert.equal(getBiome(1500).name, 'Violet Abyss');
-  assert.equal(getBiome(2000).name, 'Turquoise Reef');
+  assert.equal(getBiome(2000).name, 'Crystal Cathedral');
+  assert.equal(getBiome(2500).name, 'Sunken City');
+  assert.equal(getBiome(3000).name, 'Turquoise Reef');
 });
 
 test('difficulty ramps up progressively with depth and preserves exact balancing curve', () => {

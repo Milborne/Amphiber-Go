@@ -1,6 +1,8 @@
 export type RgbTuple = readonly [number, number, number];
 
-export type BiomeId = 'reef' | 'kelp' | 'rift' | 'abyss';
+export type BiomeId = 'reef' | 'kelp' | 'rift' | 'abyss' | 'crystal' | 'city' | 'lair';
+
+export type BiomeParticleStyle = 'bubbles' | 'spores' | 'embers' | 'motes' | 'shards' | 'sparks' | 'void';
 
 export interface BiomeDefinition {
   readonly id: BiomeId;
@@ -14,6 +16,10 @@ export interface BiomeDefinition {
   readonly currentColor: RgbTuple;
   readonly droneFreq: number;
   readonly droneFilter: number;
+  /** Base darkness of the biome (0 = bright, 1 = pitch black) before depth scaling. */
+  readonly darkness: number;
+  readonly particleStyle: BiomeParticleStyle;
+  readonly musicBpm: number;
 }
 
 export interface GameConfig {
@@ -135,6 +141,20 @@ export interface TunnelSample {
 }
 
 export type HazardType = 'jellyfish' | 'sleeper' | 'coral';
+
+/** Nine additional sound-reactive creature families (12 total with the classic three). */
+export type CreatureType =
+  | 'angler'
+  | 'eel'
+  | 'puffer'
+  | 'squid'
+  | 'shrimp'
+  | 'ray'
+  | 'stalker'
+  | 'wraith'
+  | 'sentinel';
+
+export type EnemyFamily = HazardType | CreatureType;
 
 export interface HazardReactionInput {
   readonly type: HazardType | string;

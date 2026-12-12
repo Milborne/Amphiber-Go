@@ -21,6 +21,8 @@ import {
   evaluateHazardVisualLighting,
   type MutableHazardRenderContext
 } from './art/hazardArt';
+import { drawCreature, drawLurkingEyes } from './art/creatureArt';
+import { isCreature } from '../game/core/worldGen';
 
 export interface MarineSnowParticle {
   x: number;
@@ -100,6 +102,42 @@ export interface CanvasRenderFrameState {
   readonly stealthStreak?: number;
   /** Optional existing elapsed seconds since last player sonar pulse for ping-pop expression. */
   readonly timeSincePulse?: number;
+  /** Camera rotation (radians) mapping canonical simulation space onto the screen. */
+  readonly camAngle?: number;
+  readonly evolution?: 'larva' | 'nautilus' | 'phantom';
+  readonly shieldTimer?: number;
+  readonly dashTimer?: number;
+  readonly abilityFlash?: number;
+  readonly projectiles?: readonly Readonly<RenderProjectile>[];
+  readonly inks?: readonly Readonly<RenderInkCloud>[];
+  /** Ambient darkness 0..1 (biome + depth). */
+  readonly darkness?: number;
+  readonly depth?: number;
+  readonly biomeIdx?: number;
+  readonly danger?: number;
+  readonly reducedFlashes?: boolean;
+  readonly screenShake?: boolean;
+  readonly quality?: 'auto' | 'high' | 'low';
+  /** Logical (canonical) simulation viewport; defaults to the screen viewport. */
+  readonly logicalW?: number;
+  readonly logicalH?: number;
+}
+
+export interface RenderProjectile {
+  readonly x: number;
+  readonly y: number;
+  readonly vx: number;
+  readonly vy: number;
+  readonly radius: number;
+  readonly rgb: readonly [number, number, number];
+}
+
+export interface RenderInkCloud {
+  readonly x: number;
+  readonly y: number;
+  readonly r: number;
+  readonly life: number;
+  readonly maxLife: number;
 }
 
 export interface CanvasRendererOptions {
@@ -139,6 +177,11 @@ export class CanvasRenderer {
   private dpr = 1;
   private initialized = false;
   private disposed = false;
+  private autoLowQuality = false;
+  private readonly sparkles: { x: number; y: number; start: number; until: number; size: number }[] = Array.from(
+    { length: 26 },
+    () => ({ x: 0, y: 0, start: 0, until: -1, size: 1 })
+  );
 
   constructor(options: CanvasRendererOptions = {}) {
     this.maxDpr =
@@ -236,22 +279,35 @@ export class CanvasRenderer {
 
     const viewW = this.viewW;
     const viewH = this.viewH;
+    const camAngle = frame.camAngle ?? 0;
+    const logicalW = frame.logicalW ?? viewW;
+    const logicalH = frame.logicalH ?? viewH;
+    const lowQuality = frame.quality === 'low' || (frame.quality !== 'high' && this.autoLowQuality);
 
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
 
-    // Decaying trauma^2 camera shake
-    if (frame.trauma > 0.001) {
-      const shake = frame.trauma * frame.trauma * 12;
+    // Decaying trauma^2 camera shake (optional in settings, softened with reduced flashes)
+    if (frame.trauma > 0.001 && frame.screenShake !== false) {
+      const shake = frame.trauma * frame.trauma * (frame.reducedFlashes ? 5 : 12);
       ctx.translate((this.random() - 0.5) * 2 * shake, (this.random() - 0.5) * 2 * shake);
     }
 
-    // 1. Deep Abyssal Gradient Backdrop
+    // 1. Deep Abyssal Gradient Backdrop (screen space, never rotated)
     const bgGrad = ctx.createLinearGradient(0, 0, 0, viewH);
     bgGrad.addColorStop(0, rgbStr(frame.palette.bgTop, 1));
     bgGrad.addColorStop(1, rgbStr(frame.palette.bgBottom, 1));
     ctx.fillStyle = bgGrad;
     ctx.fillRect(-20, -20, viewW + 40, viewH + 40);
+
+    // World layer: canonical simulation space rotated by the current flow direction
+    ctx.save();
+    const rotated = camAngle !== 0 || logicalW !== viewW || logicalH !== viewH;
+    if (rotated) {
+      ctx.translate(viewW * 0.5, viewH * 0.5);
+      ctx.rotate(camAngle);
+      ctx.translate(-logicalW * 0.5, -logicalH * 0.5);
+    }
 
     // 2. Floating Marine Snow
     ctx.fillStyle = MARINE_SNOW_FILL;
@@ -265,9 +321,15 @@ export class CanvasRenderer {
     }
     ctx.globalAlpha = 1;
 
+    if (!lowQuality) this.renderBiolumSparkles(ctx, frame, logicalW, logicalH);
+
+    // Tactical darkness: dims the environment except a soft light around Amphi
+    this.renderDarkness(ctx, frame, logicalW, logicalH, rotated);
+
     if (frame.mode !== 'title') {
-      this.renderCurrents(ctx, frame, viewW);
+      this.renderCurrents(ctx, frame, logicalW);
       this.renderTunnelWalls(ctx, frame);
+      this.renderInk(ctx, frame);
       this.renderSafeGapBeacon(ctx, frame);
       this.renderPlankton(ctx, frame);
     }
@@ -277,6 +339,7 @@ export class CanvasRenderer {
 
     if (frame.mode !== 'title') {
       this.renderHazards(ctx, frame);
+      this.renderProjectiles(ctx, frame);
     }
 
     // Pooled Particles
@@ -284,15 +347,17 @@ export class CanvasRenderer {
 
     // Player Bioluminescent Creature
     if (!frame.pendingGameOver || frame.defeatTimer > 0.25) {
+      this.renderAbilityAura(ctx, frame);
       this.renderPlayer(ctx, frame);
     }
 
     // Floating Stealth / Pickup Texts
     this.renderFloatingTexts(ctx, frame);
+    ctx.restore();
 
     // Subtle peripheral vignette when at 1 life
     if (frame.mode === 'playing' && frame.lives === 1) {
-      const pulse = 0.14 + 0.07 * Math.sin(frame.time * 4.5);
+      const pulse = (frame.reducedFlashes ? 0.1 : 0.14) + 0.07 * Math.sin(frame.time * 4.5);
       const vig = ctx.createRadialGradient(
         viewW * 0.5,
         viewH * 0.5,
@@ -308,6 +373,129 @@ export class CanvasRenderer {
     }
 
     ctx.restore();
+  }
+
+  /** Enables the automatic low-quality path (set by the runtime when FPS drops). */
+  setAutoLowQuality(enabled: boolean): void {
+    this.autoLowQuality = enabled;
+  }
+
+  isAutoLowQuality(): boolean {
+    return this.autoLowQuality;
+  }
+
+  private renderDarkness(
+    ctx: CanvasRenderingContext2D,
+    frame: CanvasRenderFrameState,
+    w: number,
+    h: number,
+    rotated: boolean
+  ): void {
+    const dark = frame.darkness ?? 0;
+    if (dark <= 0.02) return;
+    const px = frame.player.x;
+    const py = frame.player.y;
+    const lightR = Math.max(110, Math.min(w, h) * (0.42 - dark * 0.18));
+    const grad = ctx.createRadialGradient(px, py, lightR * 0.25, px, py, lightR * 2.4);
+    grad.addColorStop(0, 'rgba(0,4,10,0)');
+    grad.addColorStop(0.4, `rgba(0,4,10,${(dark * 0.45).toFixed(3)})`);
+    grad.addColorStop(1, `rgba(0,3,8,${Math.min(0.94, dark).toFixed(3)})`);
+    ctx.fillStyle = grad;
+    const pad = rotated ? Math.max(w, h) : 20;
+    ctx.fillRect(-pad, -pad, w + pad * 2, h + pad * 2);
+  }
+
+  private renderBiolumSparkles(
+    ctx: CanvasRenderingContext2D,
+    frame: CanvasRenderFrameState,
+    w: number,
+    h: number
+  ): void {
+    const sp = this.sparkles;
+    const t = frame.time;
+    for (let i = 0; i < sp.length; i++) {
+      const s = sp[i];
+      if (t > s.until || s.until - t > 4) {
+        // Respawn a short bioluminescent flash at a random point
+        s.x = this.random() * w;
+        s.y = this.random() * h;
+        s.start = t + this.random() * 2.5;
+        s.until = s.start + 0.5 + this.random() * 1.1;
+        s.size = 0.8 + this.random() * 1.6;
+      }
+      if (t < s.start) continue;
+      const k = (t - s.start) / Math.max(0.01, s.until - s.start);
+      const a = Math.sin(Math.min(1, Math.max(0, k)) * Math.PI) * 0.55;
+      if (a < 0.02) continue;
+      ctx.fillStyle = rgbStr(frame.palette.accent, a);
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  private renderInk(ctx: CanvasRenderingContext2D, frame: CanvasRenderFrameState): void {
+    const inks = frame.inks;
+    if (!inks || inks.length === 0) return;
+    for (let i = 0; i < inks.length; i++) {
+      const ink = inks[i];
+      const a = Math.min(1, ink.life / Math.max(0.01, ink.maxLife)) * 0.85;
+      const g = ctx.createRadialGradient(ink.x, ink.y, 2, ink.x, ink.y, ink.r);
+      g.addColorStop(0, `rgba(2,2,8,${a.toFixed(3)})`);
+      g.addColorStop(1, 'rgba(2,2,8,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(ink.x, ink.y, ink.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  private renderProjectiles(ctx: CanvasRenderingContext2D, frame: CanvasRenderFrameState): void {
+    const list = frame.projectiles;
+    if (!list || list.length === 0) return;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      const [r, g, b] = p.rgb;
+      ctx.strokeStyle = `rgba(${r},${g},${b},0.35)`;
+      ctx.lineWidth = p.radius * 1.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x - p.vx * 0.05, p.y - p.vy * 0.05);
+      ctx.stroke();
+      ctx.fillStyle = `rgba(${Math.min(255, r + 40)},${Math.min(255, g + 40)},${Math.min(255, b + 40)},0.95)`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  private renderAbilityAura(ctx: CanvasRenderingContext2D, frame: CanvasRenderFrameState): void {
+    const p = frame.player;
+    const shield = frame.shieldTimer ?? 0;
+    if (shield > 0) {
+      const fade = Math.min(1, shield / 0.6);
+      const r = 24 + Math.sin(frame.time * 8) * 1.5;
+      const g = ctx.createRadialGradient(p.x, p.y, r * 0.5, p.x, p.y, r);
+      g.addColorStop(0, 'rgba(255,240,214,0)');
+      g.addColorStop(0.8, `rgba(255,220,170,${(0.18 * fade).toFixed(3)})`);
+      g.addColorStop(1, `rgba(255,240,214,${(0.6 * fade).toFixed(3)})`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const flash = frame.abilityFlash ?? 0;
+    if (flash > 0 && !frame.reducedFlashes) {
+      ctx.strokeStyle = `rgba(255,236,160,${(flash * 0.7).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 18 + (1 - flash) * 40, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if ((frame.dashTimer ?? 0) > 0) {
+      ctx.globalAlpha = 0.5;
+    }
   }
 
   /**
@@ -536,7 +724,7 @@ export class CanvasRenderer {
     const px = frame.player.x;
     const py = frame.player.y;
     const pulses = frame.pulses;
-    const viewH = this.viewH;
+    const viewH = frame.logicalH ?? this.viewH;
 
     this.hazardRenderCtx.palette = frame.palette;
     this.hazardRenderCtx.time = frame.time;
@@ -548,7 +736,12 @@ export class CanvasRenderer {
         const vis = evaluateHazardVisualLighting(h, px, py, viewH, pulses, this.hazardRenderCtx);
         if (vis <= 0.02) continue;
 
-        drawHazard(ctx, h, vis, this.hazardRenderCtx);
+        drawLurkingEyes(ctx, h, vis, frame.time);
+        if (isCreature(h)) {
+          drawCreature(ctx, h, vis, frame.palette, frame.time);
+        } else {
+          drawHazard(ctx, h, vis, this.hazardRenderCtx);
+        }
       }
     } finally {
       // Never retain a reference to frame.palette after render() returns
@@ -607,6 +800,7 @@ export class CanvasRenderer {
 
   private renderPlayer(ctx: CanvasRenderingContext2D, frame: CanvasRenderFrameState): void {
     drawAmphiLarva(ctx, frame, this.amphiVisualState);
+    ctx.globalAlpha = 1;
   }
 
   private renderParticles(ctx: CanvasRenderingContext2D, frame: CanvasRenderFrameState): void {
