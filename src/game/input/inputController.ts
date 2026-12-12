@@ -5,6 +5,9 @@ export type GameMode = 'title' | 'playing' | 'paused' | 'gameover' | 'shop';
 
 export type PointerKind = 'mouse' | 'touch' | 'pen' | string;
 
+/** A latched sonar charge fires by itself after staying full for this long. */
+export const LATCH_AUTO_RELEASE_SEC = 1.0;
+
 export interface PointerInputEvent {
   readonly pointerId: number;
   readonly pointerType: PointerKind;
@@ -62,6 +65,8 @@ export interface InputState {
   steerDy: number;
   /** On-screen sonar button currently held (behaves like holding Space). */
   buttonHeld: boolean;
+  /** Sonar button tapped once: the echo keeps charging hands-free until a second tap or auto-release. */
+  buttonLatched: boolean;
 }
 
 export interface SteerDelta {
@@ -132,6 +137,8 @@ export class InputController {
   private readonly touchTapMaxDurationSec: number;
   private readonly mouseTapMaxDurationSec: number;
   private readonly keysSet = new Set<string>();
+  /** Swallows the pointerup that follows the second (firing) tap on a latched sonar button. */
+  private ignoreNextButtonUp = false;
   private readonly axes: KeyboardAxes = { kx: 0, ky: 0 };
   private readonly state: InputState;
   private readonly steerOut: SteerDelta = { dx: 0, dy: 0 };
@@ -171,7 +178,8 @@ export class InputController {
       steerLastY: 0,
       steerDx: 0,
       steerDy: 0,
-      buttonHeld: false
+      buttonHeld: false,
+      buttonLatched: false
     };
   }
 
@@ -202,10 +210,22 @@ export class InputController {
     return this.state.pressActive;
   }
 
-  /** On-screen sonar button pressed: begins a Space-equivalent hold (tap = quick, hold = charged). */
+  /**
+   * On-screen sonar button pressed.
+   * - Quick tap: latches a hands-free charge (keep swimming); a second tap fires it, and it
+   *   fires on its own once it has been fully charged for {@link LATCH_AUTO_RELEASE_SEC}.
+   * - Press and hold: classic hold-to-charge, released on lift.
+   */
   beginSonarButton(): void {
     if (this.callbacks.getMode() !== 'playing') return;
     this.callbacks.onUserGesture?.();
+    if (this.state.buttonLatched) {
+      // Second tap: fire the latched charge now
+      this.state.buttonLatched = false;
+      this.ignoreNextButtonUp = true;
+      this.handleKeyUp('Space');
+      return;
+    }
     if (this.state.spaceHeld) return;
     this.state.spaceHeld = true;
     this.state.buttonHeld = true;
@@ -215,10 +235,18 @@ export class InputController {
     if (this.state.pressActive) this.state.chargeCancelled = true;
   }
 
-  /** On-screen sonar button released: emits the quick or charged pulse. */
+  /** On-screen sonar button released: latches after a quick tap, fires after a hold. */
   endSonarButton(): void {
+    if (this.ignoreNextButtonUp) {
+      this.ignoreNextButtonUp = false;
+      return;
+    }
     if (!this.state.buttonHeld) return;
     this.state.buttonHeld = false;
+    if (this.state.spaceDuration < CONFIG.CHARGE_THRESHOLD_SEC && this.callbacks.getMode() === 'playing') {
+      this.state.buttonLatched = true; // keep spaceHeld: charging continues while the player swims
+      return;
+    }
     this.handleKeyUp('Space');
   }
 
@@ -289,6 +317,8 @@ export class InputController {
     this.state.steerDx = 0;
     this.state.steerDy = 0;
     this.state.buttonHeld = false;
+    this.state.buttonLatched = false;
+    this.ignoreNextButtonUp = false;
     this.callbacks.onChargeChange?.(false, 0);
   }
 
@@ -303,6 +333,11 @@ export class InputController {
       this.state.spaceDuration += dt;
       holdingForCharge = true;
       holdElapsed = this.state.spaceDuration;
+      if (this.state.buttonLatched && holdElapsed >= CONFIG.CHARGE_FULL_SEC + LATCH_AUTO_RELEASE_SEC) {
+        this.state.buttonLatched = false;
+        this.handleKeyUp('Space');
+        return;
+      }
     } else if (this.state.pressActive) {
       this.state.pressDuration += dt;
       // Only a stationary hold (not dragged beyond threshold) may charge sonar.
@@ -585,6 +620,7 @@ export class InputController {
     }
 
     if (code === 'Space' && this.state.spaceHeld) {
+      this.state.buttonLatched = false;
       const wasCharging = this.state.charging;
       const ratio = this.state.chargeRatio;
       this.state.spaceHeld = false;

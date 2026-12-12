@@ -7,6 +7,8 @@ import type { ProductId } from '../../platform/monetization/catalog';
 export interface MonetizationApi {
   readonly provider: MonetizationProvider;
   readonly busy: boolean;
+  /** True while a rewarded ad is loading or on screen: the whole UI is blocked. */
+  readonly adLoading: boolean;
   readonly message: string | null;
   buy(id: ProductId): Promise<void>;
   restore(): Promise<void>;
@@ -19,6 +21,7 @@ export interface MonetizationApi {
 export function useMonetization(engine: GameEngine | null): MonetizationApi {
   const provider = useMemo(() => createMonetizationProvider(), []);
   const [busy, setBusy] = useState(false);
+  const [adLoading, setAdLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const meta = engine?.getMetaStore() ?? null;
 
@@ -26,12 +29,14 @@ export function useMonetization(engine: GameEngine | null): MonetizationApi {
     let alive = true;
     void provider.init().then(async () => {
       if (!alive || !provider.supportsAds || !meta) return;
+      if (meta.get().consent.ads !== 'unknown') provider.preloadRewarded();
       // First launch on Google Play: ask for consent through Google's UMP form when required
       if (meta.get().consent.ads === 'unknown') {
         const r = await provider.requestConsent(false);
         meta.update((p) => {
           p.consent = { ads: r === 'denied' ? 'denied' : 'granted', askedAt: Date.now() };
         }, true);
+        provider.preloadRewarded();
       }
     });
     return () => {
@@ -69,19 +74,29 @@ export function useMonetization(engine: GameEngine | null): MonetizationApi {
 
   const rewardedDoublePearls = useCallback(
     async (pearls: number) => {
-      if (!meta || !provider.supportsAds) return false;
-      if (meta.get().consent.ads === 'unknown') await provider.requestConsent(false);
+      if (!meta || !engine || !provider.supportsAds || engine.isActionLocked()) return false;
+      engine.setActionLock(true);
+      setAdLoading(true);
       setBusy(true);
-      const r = await provider.showRewarded('double_pearls');
-      setBusy(false);
-      if (r === 'rewarded') {
-        meta.update((p) => grantDoublePearls(p, pearls), true);
-        return true;
+      try {
+        if (meta.get().consent.ads === 'unknown') await provider.requestConsent(false);
+        const r = await provider.showRewarded('double_pearls', {
+          shouldShow: () => engine.getMode() === 'gameover'
+        });
+        if (r === 'rewarded') {
+          meta.update((p) => grantDoublePearls(p, pearls), true);
+          return true;
+        }
+        if (r === 'unavailable') setMessage('ads.unavailable');
+        return false;
+      } finally {
+        engine.setActionLock(false);
+        setAdLoading(false);
+        setBusy(false);
+        provider.preloadRewarded();
       }
-      if (r === 'unavailable') setMessage('ads.unavailable');
-      return false;
     },
-    [meta, provider]
+    [engine, meta, provider]
   );
 
   const consent = useCallback(
@@ -97,5 +112,5 @@ export function useMonetization(engine: GameEngine | null): MonetizationApi {
     [meta, provider]
   );
 
-  return { provider, busy, message, buy, restore, rewardedDoublePearls, consent, clearMessage: () => setMessage(null) };
+  return { provider, busy, adLoading, message, buy, restore, rewardedDoublePearls, consent, clearMessage: () => setMessage(null) };
 }

@@ -41,6 +41,7 @@ export interface GameConfig {
   readonly DEFEAT_BEAT_DURATION: number;
   readonly PIXELS_PER_METER: number;
   readonly BASE_SCROLL_SPEED: number;
+  readonly CAMERA_ZOOM: number;
   readonly MAX_SCROLL_SPEED: number;
   readonly BIOME_INTERVAL_METERS: number;
   readonly SLICE_HEIGHT: number;

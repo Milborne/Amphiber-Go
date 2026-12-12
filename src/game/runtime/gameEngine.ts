@@ -219,6 +219,8 @@ interface InternalSimulationState {
   steerTargetX: number;
   steerTargetY: number;
   steerTargetActive: boolean;
+  /** Seconds left of the post-turn glide toward the far side in lateral currents. */
+  visionAnchorTimer: number;
   /** Visual camera rotation (radians) mapping canonical space onto the screen. */
   camAngle: number;
   evolution: EvolutionId;
@@ -257,6 +259,17 @@ export interface FlowState {
 }
 
 export const FLOW_WARNING_SEC = 2.2;
+/** Sonar revelations of creatures last 30 % longer (darkness is total without sonar). */
+export const CREATURE_REVEAL_HOLD = 1.3;
+/** Lateral currents: Amphi glides to this canonical Y ratio (far from incoming obstacles). */
+export const VISION_ANCHOR_Y = 0.18;
+export const VISION_ANCHOR_SEC = 1.4;
+export const VISION_LATERAL_MIN_Y = 0.1;
+export const VISION_LATERAL_MAX_Y = 0.48;
+
+export function isLateralFlow(dir: FlowDirection): boolean {
+  return dir === 'left' || dir === 'right' || dir === 'diagLeft' || dir === 'diagRight';
+}
 export const FLOW_TURN_SEC = 1.5;
 
 function createFlowState(): FlowState {
@@ -355,6 +368,8 @@ export class GameEngine {
   private activePalette: ActiveBiomePalette | null = null;
   private snowParticles: MarineSnowParticle[] = [];
   private shopReturnMode: 'title' | 'gameover' = 'title';
+  /** While true (e.g. a rewarded ad is loading) no dive can start and the menus cannot be left. */
+  private actionLock = false;
   private lastRunSummary: RunSummarySnapshot | null = null;
 
   private viewW = 1280;
@@ -635,6 +650,7 @@ export class GameEngine {
       steerTargetX: this.viewW * 0.5,
       steerTargetY: this.viewH * 0.34,
       steerTargetActive: false,
+      visionAnchorTimer: 0,
       camAngle: 0,
       evolution: this.metaStore.get().selection.evolution,
       abilityCharge: 1,
@@ -839,10 +855,26 @@ export class GameEngine {
     return this.audio.muted;
   }
 
+  /** Camera scale used by the host: the canvas shows (CSS size ÷ zoom) logical pixels. */
+  getCameraZoom(): number {
+    return CONFIG.CAMERA_ZOOM;
+  }
+
+  /** Blocks or unblocks every screen transition (used while a rewarded ad loads or plays). */
+  setActionLock(locked: boolean): void {
+    this.actionLock = locked;
+    if (locked) this.clearInputs();
+  }
+
+  isActionLocked(): boolean {
+    return this.actionLock;
+  }
+
   /**
    * Starts a fresh dive with either an explicit deterministic seed or a generated run seed.
    */
   startDive(fromUserGesture = true, customSeed: number | null = null): void {
+    if (this.actionLock) return;
     if (!this.initialized || this.disposed || !this.state || !this.stationData || !this.saveManager || !this.audio) {
       return;
     }
@@ -935,6 +967,7 @@ export class GameEngine {
    */
   returnToTitle(): void {
     if (
+      this.actionLock ||
       !this.initialized ||
       this.disposed ||
       !this.state ||
@@ -1077,6 +1110,7 @@ export class GameEngine {
   }
 
   openResearchStation(returnMode: 'title' | 'gameover' = 'title'): void {
+    if (this.actionLock) return;
     if (!this.initialized || this.disposed || !this.audio) return;
     this.shopReturnMode = returnMode === 'gameover' ? 'gameover' : 'title';
     this.clearInputs();
@@ -1367,21 +1401,21 @@ export class GameEngine {
       }
       if (steer.dx !== 0 || steer.dy !== 0) {
         // Screen-space displacement → canonical simulation space (inverse camera rotation)
+        // Finger moves in CSS px; divide by the camera zoom so Amphi tracks the finger 1:1 on screen
+        const z = 1 / this.getCameraZoom();
         const ca = Math.cos(-state.camAngle);
         const sa = Math.sin(-state.camAngle);
-        state.steerTargetX += steer.dx * ca - steer.dy * sa;
-        state.steerTargetY += steer.dx * sa + steer.dy * ca;
+        state.steerTargetX += (steer.dx * ca - steer.dy * sa) * z;
+        state.steerTargetY += (steer.dx * sa + steer.dy * ca) * z;
       }
       state.steerTargetX = AmphiberCore.clamp(
         state.steerTargetX,
         PLAYER_PHYSICS.PLAYER_MARGIN_X,
         this.viewW - PLAYER_PHYSICS.PLAYER_MARGIN_X
       );
-      state.steerTargetY = AmphiberCore.clamp(
-        state.steerTargetY,
-        this.viewH * PLAYER_PHYSICS.PLAYER_MIN_Y_RATIO,
-        this.viewH * PLAYER_PHYSICS.PLAYER_MAX_Y_RATIO
-      );
+      const yBand = this.playerYBand();
+      if (state.visionAnchorTimer > 0) state.steerTargetY = state.player.y;
+      state.steerTargetY = AmphiberCore.clamp(state.steerTargetY, this.viewH * yBand.min, this.viewH * yBand.max);
     } else {
       state.steerTargetActive = false;
     }
@@ -1422,6 +1456,7 @@ export class GameEngine {
     state.player.squashX = moved.squashX;
     state.player.squashY = moved.squashY;
 
+    this.stepVisionAnchor(dt);
     this.stepAbility(dt);
     this.clampPlayerToScreen();
 
@@ -1589,7 +1624,7 @@ export class GameEngine {
       const h = state.hazards[i];
       h.y -= scrollDy;
       h.phase += hdt * 2.6;
-      if (h.reveal > 0) h.reveal = Math.max(0, h.reveal - hdt / (h.revealDur || 2.8));
+      if (h.reveal > 0) h.reveal = Math.max(0, h.reveal - hdt / ((h.revealDur || 2.8) * CREATURE_REVEAL_HOLD));
 
       // Stunned creatures (Prism Echo) drift harmlessly until they recover
       if (h.stun !== undefined && h.stun > 0) {
@@ -1928,6 +1963,7 @@ export class GameEngine {
     state.player.vy *= 0.3;
     state.steerTargetX += shiftX;
     state.steerTargetY += shiftY;
+    state.visionAnchorTimer = isLateralFlow(next) ? VISION_ANCHOR_SEC : 0;
     this.clampPlayerToScreen();
 
     state.slices.length = 0;
@@ -1947,6 +1983,42 @@ export class GameEngine {
       this.appendWorldSlice(false);
     }
     this.initMarineSnow();
+  }
+
+  /**
+   * Allowed canonical Y band for Amphi. In lateral / diagonal currents the screen is narrow
+   * along the flow, so Amphi stays on the side opposite to where obstacles arrive.
+   */
+  private playerYBand(): { min: number; max: number } {
+    const lateral = !!this.state && isLateralFlow(this.state.flow.dir);
+    return lateral
+      ? { min: VISION_LATERAL_MIN_Y, max: VISION_LATERAL_MAX_Y }
+      : { min: PLAYER_PHYSICS.PLAYER_MIN_Y_RATIO, max: PLAYER_PHYSICS.PLAYER_MAX_Y_RATIO };
+  }
+
+  /** Smoothly slides Amphi toward the far side after a lateral turn, then keeps it in the band. */
+  private stepVisionAnchor(dt: number): void {
+    const state = this.state;
+    if (!state || !isLateralFlow(state.flow.dir)) {
+      if (state) state.visionAnchorTimer = 0;
+      return;
+    }
+    const band = this.playerYBand();
+    let target: number;
+    let rate: number;
+    if (state.visionAnchorTimer > 0) {
+      state.visionAnchorTimer = Math.max(0, state.visionAnchorTimer - dt);
+      target = this.viewH * VISION_ANCHOR_Y;
+      rate = 3.2;
+    } else {
+      target = AmphiberCore.clamp(state.player.y, this.viewH * band.min, this.viewH * band.max);
+      rate = 6;
+    }
+    if (target === state.player.y) return;
+    const k = 1 - Math.exp(-rate * dt);
+    const dy = (target - state.player.y) * k;
+    state.player.y += dy;
+    if (Math.sign(state.player.vy) === -Math.sign(target - state.player.y)) state.player.vy *= 1 - k;
   }
 
   /** Keeps Amphi inside the visible screen even when the logical frame is larger (diagonal / vortex). */
@@ -2417,6 +2489,24 @@ export class GameEngine {
     const ok = this.extras.choosePerk(id);
     if (ok) this.publishSnapshot(true);
     return ok;
+  }
+
+  /** Test / debug helper: starts a current shift toward `dir` right now. */
+  forceFlowShift(dir: FlowDirection): void {
+    const state = this.state;
+    if (!state || state.mode !== 'playing' || state.flow.phase !== 'stable' || state.flow.dir === dir) return;
+    state.flow.next = dir;
+    state.flow.phase = 'warning';
+    state.flow.timer = FLOW_WARNING_SEC;
+    this.publishSnapshot(true);
+  }
+
+  /** Test / debug helper: Amphi's on-screen position and the screen size. */
+  getPlayerScreenPosition(): { x: number; y: number; screenW: number; screenH: number } | null {
+    const state = this.state;
+    if (!state) return null;
+    const p = canonicalToScreen(state.player.x, state.player.y, state.camAngle, { width: this.viewW, height: this.viewH }, this.screenW, this.screenH, { x: 0, y: 0 });
+    return { x: p.x, y: p.y, screenW: this.screenW, screenH: this.screenH };
   }
 
   /** Test / debug helper: forces a perk draft now. */

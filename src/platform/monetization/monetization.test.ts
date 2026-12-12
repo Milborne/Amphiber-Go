@@ -45,3 +45,13 @@ test('M10 MONETIZATION: itch/web builds have no ads, no purchases and no Google 
   assert.equal(await android.showRewarded('double_pearls'), 'unavailable');
   assert.deepEqual(await android.restore(), []);
 });
+
+test('P7 rewarded ads: loading gives up after the timeout and settles early when ready', async () => {
+  const { raceTimeout } = await import('./providers');
+  const never = new Promise<boolean>(() => {});
+  const t0 = Date.now();
+  assert.equal(await raceTimeout(never, 30), false);
+  assert.ok(Date.now() - t0 < 500);
+  assert.equal(await raceTimeout(Promise.resolve(true), 1000), true);
+  assert.equal(await raceTimeout(Promise.reject(new Error('x')), 1000), false);
+});

@@ -54,6 +54,17 @@ export function drawLurkingEyes(
   ctx.fill();
 }
 
+/** Only the angler's lure (drawn alone while the body is hidden in the dark). */
+export function drawAnglerLure(ctx: CanvasRenderingContext2D, h: Readonly<CreatureEntity>, time: number, strength = 1): void {
+  const lureX = h.x + Math.cos(h.angle) * (h.radius + 6);
+  const lureY = h.y - h.radius - 10 + Math.sin(time * 3 + h.phase) * 3;
+  drawBiolumHalo(ctx, lureX, lureY, 1, 12, [255, 232, 145], 0.4 * strength, 0.12 * strength);
+  ctx.fillStyle = `rgba(255,246,204,${(0.7 * strength).toFixed(3)})`;
+  ctx.beginPath();
+  ctx.arc(lureX, lureY, 2.2, 0, TWO_PI);
+  ctx.fill();
+}
+
 /** Renders any extended creature family at its exact gameplay coordinates. */
 export function drawCreature(
   ctx: CanvasRenderingContext2D,

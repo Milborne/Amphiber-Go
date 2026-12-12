@@ -21,7 +21,7 @@ import {
   evaluateHazardVisualLighting,
   type MutableHazardRenderContext
 } from './art/hazardArt';
-import { drawCreature, drawLurkingEyes } from './art/creatureArt';
+import { drawAnglerLure, drawCreature, drawLurkingEyes } from './art/creatureArt';
 import { drawBoss, type RenderBoss } from './art/bossArt';
 import {
   drawBubbleShield,
@@ -32,7 +32,7 @@ import {
   type RenderForkIsland,
   type RenderSecretEntrance
 } from './art/extrasArt';
-import { isCreature } from '../game/core/worldGen';
+import { isCreature, type CreatureEntity } from '../game/core/worldGen';
 
 export interface MarineSnowParticle {
   x: number;
@@ -198,6 +198,7 @@ export class CanvasRenderer {
   private ctx: CanvasRenderingContext2D | null = null;
   private viewW = 1280;
   private viewH = 720;
+  private zoom = 1;
   private dpr = 1;
   private initialized = false;
   private disposed = false;
@@ -251,14 +252,17 @@ export class CanvasRenderer {
    * Resizes the canvas backing buffer and CSS viewport dimensions.
    * Caps DPR at `maxDpr` (default 2) to maintain smooth mobile performance.
    */
-  resize(width: number, height: number, devicePixelRatio = 1): CanvasViewportMetrics {
+  resize(width: number, height: number, devicePixelRatio = 1, zoom = 1): CanvasViewportMetrics {
     const safeW = Number.isFinite(width) && width > 0 ? width : 1280;
     const safeH = Number.isFinite(height) && height > 0 ? height : 720;
+    const safeZoom = Number.isFinite(zoom) && zoom > 0.25 && zoom <= 4 ? zoom : 1;
     const rawDpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
     const clampedDpr = Math.min(rawDpr, this.maxDpr);
 
-    this.viewW = safeW;
-    this.viewH = safeH;
+    // The world is drawn in logical units (CSS size ÷ zoom) and scaled down to the canvas
+    this.zoom = safeZoom;
+    this.viewW = safeW / safeZoom;
+    this.viewH = safeH / safeZoom;
     this.dpr = clampedDpr;
 
     if (this.canvas && !this.disposed) {
@@ -309,7 +313,7 @@ export class CanvasRenderer {
     const lowQuality = frame.quality === 'low' || (frame.quality !== 'high' && this.autoLowQuality);
 
     ctx.save();
-    ctx.scale(this.dpr, this.dpr);
+    ctx.scale(this.dpr * this.zoom, this.dpr * this.zoom);
 
     // Decaying trauma^2 camera shake (optional in settings, softened with reduced flashes)
     if (frame.trauma > 0.001 && frame.screenShake !== false) {
@@ -811,7 +815,11 @@ export class CanvasRenderer {
         const h = hazards[i];
         if (!h) continue;
         const vis = evaluateHazardVisualLighting(h, px, py, viewH, pulses, this.hazardRenderCtx);
-        if (vis <= 0.02) continue;
+        if (vis <= 0.02) {
+          // The angler's lure is its trap: a faint glint that imitates plankton even in total darkness
+          if (h.type === 'angler') drawAnglerLure(ctx, h as CreatureEntity, frame.time, 0.6);
+          continue;
+        }
 
         drawLurkingEyes(ctx, h, vis, frame.time);
         if (isCreature(h)) {

@@ -128,8 +128,13 @@ test('M2 VISIBILITY TIERS: near 10–20 %, telegraph 40–60 %, sonar 100 %', ()
   const near = evaluateHazardVisualLighting(h, 300, 440, 1000, [], out);
   assert.ok(near >= 0.1 && near <= 0.2, `near ${near}`);
   h.telegraph = 0.3;
-  const tele = evaluateHazardVisualLighting(h, 300, 100, 1000, [], out);
+  // A telegraph is readable inside Amphi's light…
+  const tele = evaluateHazardVisualLighting(h, 300, 400, 1000, [], out);
   assert.ok(tele >= 0.4 && tele <= 0.6, `telegraph ${tele}`);
+  // …but a far, unrevealed creature stays dark even while preparing an attack
+  assert.ok(evaluateHazardVisualLighting(h, 300, 100, 1000, [], out) <= 0.01, 'far telegraph hidden');
+  h.reveal = 0.4;
+  assert.ok(evaluateHazardVisualLighting(h, 300, 100, 1000, [], out) >= 0.4, 'revealed telegraph visible');
   h.telegraph = 0;
   h.reveal = 1;
   assert.equal(evaluateHazardVisualLighting(h, 300, 100, 1000, [], out), 1);

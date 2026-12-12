@@ -25,6 +25,7 @@ import { MenuPanels, type PanelId } from '../menu/Panels';
 import { useMeta } from '../menu/useMeta';
 import { useMonetization } from '../menu/useMonetization';
 import { PrivacyDialog } from '../menu/PrivacyDialog';
+import { AdLoadingOverlay } from '../components/AdLoadingOverlay';
 import type { EvolutionId, GameModeId } from '../../game/meta/metaStore';
 
 export interface GameHostShellProps {
@@ -326,6 +327,7 @@ const GameUiOverlay = memo(function GameUiOverlay({
         onRestore={money.provider.supportsPurchases ? handleRestore : undefined}
       />
       <PrivacyDialog open={privacyOpen} meta={meta} api={money} onClose={() => setPrivacyOpen(false)} />
+      <AdLoadingOverlay visible={money.adLoading} />
       {money.message && (
         <div className="run-toast rt-ok" role="status" onAnimationEnd={money.clearMessage}>
           <div className="rt-title">{translate(locale, money.message)}</div>

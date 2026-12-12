@@ -55,10 +55,14 @@ test('M1 RELATIVE: lifting and re-placing the finger elsewhere causes no jump', 
   assert.equal(d.dy, 0);
 });
 
-test('M1 CONTROLS: Shift and on-screen sonar button map to ability and quick/charged sonar', () => {
+test('M1 CONTROLS: Shift and on-screen sonar button map to ability and latched/charged sonar', () => {
   const { c, pulses, abilityCount } = harness();
   c.handleKeyDown({ code: 'ShiftLeft' });
   assert.equal(abilityCount(), 1);
+  // Quick tap latches a charge; a second tap fires it (P5)
+  c.beginSonarButton();
+  c.endSonarButton();
+  assert.deepEqual(pulses, []);
   c.beginSonarButton();
   c.endSonarButton();
   assert.deepEqual(pulses, [0]);

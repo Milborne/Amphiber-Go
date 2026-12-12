@@ -422,7 +422,7 @@ export const ES: Record<string, string> = {
   "hud.charging": "Cargando",
   "hud.echo": "Eco",
   "hud.stealth": "Sigilo",
-  "hud.tutorial": "Desliza para nadar · Toca para sonar · Mantén para sonar cargado",
+  "hud.tutorial": "Desliza para nadar · Toca para sonar · Botón de sonar: carga sin dejar de nadar",
   "privacy.title": "Privacidad y anuncios",
   "privacy.local": "Tu progreso se guarda solo en este dispositivo. No creamos cuentas ni enviamos datos personales a nuestros servidores.",
   "privacy.ads": "En Google Play puedes ver anuncios recompensados opcionales (por ejemplo, ×2 perlas). Nunca aparecen anuncios obligatorios durante la partida. Google puede usar identificadores del dispositivo según tu consentimiento.",
@@ -439,5 +439,6 @@ export const ES: Record<string, string> = {
   "shop.unavailable": "Tienda no disponible en esta versión",
   "shop.restored": "Compras restauradas",
   "shop.nothingToRestore": "No hay compras que restaurar",
+  "ads.loading": "Cargando anuncio…",
   "ads.unavailable": "Anuncio no disponible ahora"
 };

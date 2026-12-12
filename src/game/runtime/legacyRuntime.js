@@ -112,9 +112,11 @@ export function createLegacyGameRuntime(options = {}) {
     const height = win.innerHeight || 720;
     const q = adaptiveQuality.getInfo();
     const dpr = Math.min(win.devicePixelRatio || 1, q.dprCap);
-    renderer.resize(width, height, dpr);
+    // Camera zoom: the simulation sees a larger logical screen that the renderer scales down
+    const zoom = typeof engine.getCameraZoom === 'function' ? engine.getCameraZoom() : 1;
+    renderer.resize(width, height, dpr, zoom);
     if (typeof renderer.setAutoLowQuality === 'function') renderer.setAutoLowQuality(q.lowEffects);
-    engine.resize(width, height);
+    engine.resize(width / zoom, height / zoom);
   }
 
   function handleVisibilityChange() {

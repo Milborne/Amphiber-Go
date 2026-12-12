@@ -21,6 +21,8 @@ export async function bootstrapNative(): Promise<void> {
   if (!g.Capacitor.Plugins.Haptics) g.Capacitor.Plugins.Haptics = Haptics;
 
   void App.addListener('backButton', () => {
+    // A rewarded ad is loading: ignore back so nothing happens behind it
+    if (document.body.dataset.blocking) return;
     const state = document.body.dataset.state ?? 'title';
     if (state === 'playing' || state === 'paused' || state === 'shop') {
       window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true }));

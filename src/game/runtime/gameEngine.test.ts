@@ -373,3 +373,51 @@ test('ENGINE SNAPSHOT & EVENT RELIABILITY: preserves event order, isolates subsc
   engine.dispose();
 });
 
+
+test('ENGINE ACTION LOCK: while a rewarded ad loads no dive can start and the results screen cannot be left', () => {
+  const storage = new MemoryStorage();
+  const engine = createGameEngine({
+    random: createDeterministicRandom(7),
+    createSaveManager: () => new SaveManager({ storage }),
+    createSoundEngine: (opts) => new SoundEngine({ ...opts, createAudioContext: () => null })
+  });
+  engine.initialize({ viewW: 400, viewH: 800 });
+  engine.startDive(true, 99);
+  engine.endRun();
+  assert.equal(engine.getMode(), 'gameover');
+
+  engine.setActionLock(true);
+  assert.equal(engine.isActionLocked(), true);
+  engine.startDive(true, 100);
+  assert.equal(engine.getMode(), 'gameover', 'Dive must not start while locked');
+  engine.returnToTitle();
+  engine.openResearchStation('gameover');
+  assert.equal(engine.getMode(), 'gameover', 'Menus must stay put while locked');
+
+  engine.setActionLock(false);
+  engine.startDive(true, 100);
+  assert.equal(engine.getMode(), 'playing');
+  engine.dispose();
+});
+
+for (const dir of ['right', 'left'] as const) {
+  test(`VISION ANCHOR: after a turn to the ${dir}, Amphi sits on the far side and sees ≥70 % of the screen ahead`, () => {
+    const storage = new MemoryStorage();
+    const engine = createGameEngine({
+      random: createDeterministicRandom(3),
+      createSaveManager: () => new SaveManager({ storage }),
+      createSoundEngine: (opts) => new SoundEngine({ ...opts, createAudioContext: () => null })
+    });
+    engine.initialize({ viewW: 360, viewH: 800 });
+    engine.startDive(true, 42);
+    // Make Amphi invulnerable-ish for the check: we only care about position
+    engine.forceFlowShift(dir);
+    for (let i = 0; i < 60 * 6; i++) engine.update(1 / 60);
+    const p = engine.getPlayerScreenPosition()!;
+    assert.ok(p);
+    // Obstacles arrive from the side named by the flow: 'right' → from the right edge
+    const ahead = dir === 'right' ? p.screenW - p.x : p.x;
+    assert.ok(ahead / p.screenW >= 0.7, `visible path ahead ${(ahead / p.screenW).toFixed(2)} of width`);
+    engine.dispose();
+  });
+}

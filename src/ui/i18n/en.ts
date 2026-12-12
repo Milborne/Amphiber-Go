@@ -422,7 +422,7 @@ export const EN: Record<string, string> = {
   "hud.charging": "Charging",
   "hud.echo": "Echo",
   "hud.stealth": "Stealth",
-  "hud.tutorial": "Swipe to swim · Tap to echo · Hold for a charged pulse",
+  "hud.tutorial": "Swipe to swim · Tap to echo · Sonar button: charge while you swim",
   "privacy.title": "Privacy & ads",
   "privacy.local": "Your progress is stored only on this device. We don't create accounts or send personal data to our servers.",
   "privacy.ads": "On Google Play you can watch optional rewarded ads (for example, ×2 pearls). There are never forced ads during play. Google may use device identifiers according to your consent.",
@@ -439,5 +439,6 @@ export const EN: Record<string, string> = {
   "shop.unavailable": "Store not available in this version",
   "shop.restored": "Purchases restored",
   "shop.nothingToRestore": "Nothing to restore",
+  "ads.loading": "Loading ad…",
   "ads.unavailable": "Ad not available right now"
 };

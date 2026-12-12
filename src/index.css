@@ -1462,3 +1462,36 @@ body:has(.tutorial-banner.visible) .control-pad-hint { opacity: 0 !important; }
 @media (max-width: 430px) {
   .hud-center:not(.boss) { top: calc(env(safe-area-inset-top) + 70px); width: min(46vw, 200px); }
 }
+
+/* Rewarded ad loading blocker */
+.ad-loading {
+  position: fixed; inset: 0; z-index: 200;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+  background: rgba(1, 6, 12, 0.82); touch-action: none; cursor: wait;
+  animation: ad-fade 0.18s ease-out;
+}
+.ad-spinner {
+  width: 56px; height: 56px; border-radius: 50%;
+  border: 4px solid rgba(120, 210, 240, 0.18); border-top-color: #4ff0ff;
+  animation: ad-spin 0.9s linear infinite;
+}
+.ad-loading-text { color: #d9f6ff; font-weight: 700; font-size: 16px; letter-spacing: 0.04em; }
+@keyframes ad-spin { to { transform: rotate(360deg); } }
+@keyframes ad-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ad-spinner { animation-duration: 2.4s; } }
+
+/* P5: keep the bottom HUD clear of the (unchanged) control buttons on touch screens */
+@media (pointer: coarse), (max-width: 760px) {
+  body[data-state="playing"] .hud-bottom {
+    padding-bottom: calc(clamp(64px, 17vw, 78px) + max(14px, env(safe-area-inset-bottom)) + 10px);
+  }
+  body[data-state="playing"] .energy-arc-wrap { width: min(240px, 62vw); }
+  body[data-state="playing"] .tutorial-banner { font-size: 0.82rem; padding: 8px 14px; }
+}
+/* The swipe hint is a one-off reminder: it fades out a few seconds into each dive */
+body[data-state="playing"] .control-zone.show-pad .control-pad-hint { animation: pad-hint-out 7s ease forwards; }
+@keyframes pad-hint-out { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+@media (pointer: coarse), (max-width: 760px) {
+  /* The tutorial banner already explains swiping: no second, overlapping hint on phones */
+  .control-pad-hint { visibility: hidden; }
+}
