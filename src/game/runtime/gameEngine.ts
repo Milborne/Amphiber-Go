@@ -1545,7 +1545,7 @@ export class GameEngine {
           this.runSummary.bestStealth = Math.max(this.runSummary.bestStealth, reward.nextStreak);
         }
         const label = reward.isStealth
-          ? `+${points} STEALTH ×${reward.nextStreak}`
+          ? `+${points} ${this.metaStore?.get().settings.locale === 'en' ? 'STEALTH' : 'SIGILO'} ×${reward.nextStreak}`
           : `+${points}`;
         this.pools.texts.spawn(p.x, p.y - 10, label, reward.isStealth ? '#ffd970' : '#5effc2');
 

@@ -1,0 +1,83 @@
+name: Build & test
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test
+
+  itch:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:itch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: amphiber-itch-html5
+          path: release/amphiber-itch-html5.zip
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      AMPHIBER_VERSION_CODE: ${{ github.run_number }}
+      AMPHIBER_VERSION_NAME: 1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+      - run: npm run build:android
+      - name: Debug APK (test build)
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Restore release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.AMPHIBER_KEYSTORE_BASE64 }}
+        if: env.KEYSTORE_BASE64 != ''
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "AMPHIBER_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: Release AAB (signed when the keystore secrets are configured)
+        working-directory: android
+        env:
+          AMPHIBER_KEYSTORE_PASSWORD: ${{ secrets.AMPHIBER_KEYSTORE_PASSWORD }}
+          AMPHIBER_KEY_ALIAS: ${{ secrets.AMPHIBER_KEY_ALIAS }}
+          AMPHIBER_KEY_PASSWORD: ${{ secrets.AMPHIBER_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon bundleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: amphiber-android
+          path: |
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/outputs/bundle/release/*.aab

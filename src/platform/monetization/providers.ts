@@ -142,8 +142,10 @@ export function createGooglePlayProvider(): MonetizationProvider {
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
+declare const __AMPHIBER_PLATFORM__: string;
+
 export function createMonetizationProvider(platform: PlatformId = getPlatform()): MonetizationProvider {
-  if (platform === 'android') return createGooglePlayProvider();
+  if ((typeof __AMPHIBER_PLATFORM__ === 'undefined' || __AMPHIBER_PLATFORM__ === 'android') && platform === 'android') return createGooglePlayProvider();
   const url = getEnv('VITE_SUPPORT_URL') || (platform === 'itch' ? 'https://itch.io' : null);
   return createNullProvider(platform, url);
 }

@@ -6,7 +6,19 @@
  */
 export type PlatformId = 'web' | 'itch' | 'android';
 
+declare const __AMPHIBER_PLATFORM__: string | undefined;
+
+/**
+ * Compile-time platform constant (Vite `define`). Comparisons against it are folded by the
+ * minifier, so Google SDK code is removed entirely from the web and itch builds.
+ */
+export const BUILD_PLATFORM: PlatformId =
+  typeof __AMPHIBER_PLATFORM__ !== 'undefined' && (__AMPHIBER_PLATFORM__ === 'itch' || __AMPHIBER_PLATFORM__ === 'android')
+    ? __AMPHIBER_PLATFORM__
+    : 'web';
+
 export function getPlatform(): PlatformId {
+  if (BUILD_PLATFORM !== 'web') return BUILD_PLATFORM;
   let v: string | undefined;
   try {
     v = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_PLATFORM;

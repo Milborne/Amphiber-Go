@@ -9,7 +9,13 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test \"src/**/*.test.ts\""
+    "test": "tsx --test \"src/**/*.test.ts\"",
+    "build:web": "vite build --mode web",
+    "build:itch": "vite build --mode itch --outDir dist-itch && node scripts/zip-dist.mjs dist-itch release/amphiber-itch-html5.zip",
+    "build:android": "vite build --mode android && cap sync android",
+    "android:apk": "npm run build:android && cd android && ./gradlew assembleDebug",
+    "android:aab": "npm run build:android && cd android && ./gradlew bundleRelease",
+    "check": "tsc --noEmit && npm test"
   },
   "dependencies": {
     "@capacitor-community/admob": "^9.0.0",
@@ -35,5 +41,8 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
