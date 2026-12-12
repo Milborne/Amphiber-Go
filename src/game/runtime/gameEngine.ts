@@ -264,8 +264,8 @@ export const CREATURE_REVEAL_HOLD = 1.3;
 /** Lateral currents: Amphi glides to this canonical Y ratio (far from incoming obstacles). */
 export const VISION_ANCHOR_Y = 0.18;
 export const VISION_ANCHOR_SEC = 1.4;
-export const VISION_LATERAL_MIN_Y = 0.1;
-export const VISION_LATERAL_MAX_Y = 0.48;
+/** Where Amphi starts each dive (and returns to after a turn) in descending / ascending currents. */
+export const PLAYER_START_Y = 0.13;
 
 export function isLateralFlow(dir: FlowDirection): boolean {
   return dir === 'left' || dir === 'right' || dir === 'diagLeft' || dir === 'diagRight';
@@ -639,7 +639,7 @@ export class GameEngine {
       titlePulseTimer: 1.1,
       runSeed: 0,
       worldRng: createSeededRng(0),
-      player: createPlayerState(this.viewW * 0.5, this.viewH * 0.2),
+      player: createPlayerState(this.viewW * 0.5, this.viewH * PLAYER_START_Y),
       slices: [],
       nextSliceY: 0,
       lastCenterX: this.viewW * 0.5,
@@ -811,8 +811,8 @@ export class GameEngine {
       this.state.player.x = AmphiberCore.clamp(this.state.player.x, 24, this.viewW - 24);
       this.state.player.y = AmphiberCore.clamp(
         this.state.player.y,
-        this.viewH * 0.14,
-        this.viewH * 0.8
+        this.viewH * PLAYER_PHYSICS.PLAYER_MIN_Y_RATIO,
+        this.viewH * PLAYER_PHYSICS.PLAYER_MAX_Y_RATIO
       );
       for (let i = 0; i < this.state.slices.length; i++) {
         const s = this.state.slices[i];
@@ -1023,7 +1023,7 @@ export class GameEngine {
     this.state.camAngle = 0;
     this.resize(this.screenW, this.screenH);
     this.state.player.x = this.viewW * 0.5;
-    this.state.player.y = this.viewH * 0.2;
+    this.state.player.y = this.viewH * PLAYER_START_Y;
     this.state.player.vx = 0;
     this.state.player.vy = 0;
     this.state.player.angle = Math.PI * 0.5;
@@ -1423,12 +1423,17 @@ export class GameEngine {
         this.viewW - PLAYER_PHYSICS.PLAYER_MARGIN_X
       );
       const yBand = this.playerYBand();
-      if (state.visionAnchorTimer > 0) state.steerTargetY = state.player.y;
+      // Steering always wins: any finger movement cancels the post-turn glide
+      if (state.visionAnchorTimer > 0) {
+        if (steer.dx !== 0 || steer.dy !== 0) state.visionAnchorTimer = 0;
+        else state.steerTargetY = state.player.y;
+      }
       state.steerTargetY = AmphiberCore.clamp(state.steerTargetY, this.viewH * yBand.min, this.viewH * yBand.max);
     } else {
       state.steerTargetActive = false;
     }
 
+    if (kx !== 0 || ky !== 0) state.visionAnchorTimer = 0;
     // Keyboard axes are screen-relative; rotate into canonical space as well
     let ckx = kx;
     let cky = ky;
@@ -1972,7 +1977,7 @@ export class GameEngine {
     state.player.vy *= 0.3;
     state.steerTargetX += shiftX;
     state.steerTargetY += shiftY;
-    state.visionAnchorTimer = isLateralFlow(next) ? VISION_ANCHOR_SEC : 0;
+    state.visionAnchorTimer = next === 'vortex' ? 0 : VISION_ANCHOR_SEC;
     this.clampPlayerToScreen();
 
     state.slices.length = 0;
@@ -1994,40 +1999,28 @@ export class GameEngine {
     this.initMarineSnow();
   }
 
-  /**
-   * Allowed canonical Y band for Amphi. In lateral / diagonal currents the screen is narrow
-   * along the flow, so Amphi stays on the side opposite to where obstacles arrive.
-   */
+  /** Allowed canonical Y band for Amphi: the whole playfield (free movement). */
   private playerYBand(): { min: number; max: number } {
-    const lateral = !!this.state && isLateralFlow(this.state.flow.dir);
-    return lateral
-      ? { min: VISION_LATERAL_MIN_Y, max: VISION_LATERAL_MAX_Y }
-      : { min: PLAYER_PHYSICS.PLAYER_MIN_Y_RATIO, max: PLAYER_PHYSICS.PLAYER_MAX_Y_RATIO };
+    return { min: PLAYER_PHYSICS.PLAYER_MIN_Y_RATIO, max: PLAYER_PHYSICS.PLAYER_MAX_Y_RATIO };
   }
 
-  /** Smoothly slides Amphi toward the far side after a lateral turn, then keeps it in the band. */
+  /**
+   * Right after a current turn, Amphi glides once toward the side far from incoming obstacles
+   * (near the top in descending currents, the far edge in lateral ones). Afterwards the player
+   * moves freely; nothing keeps pulling.
+   */
   private stepVisionAnchor(dt: number): void {
     const state = this.state;
-    if (!state || !isLateralFlow(state.flow.dir)) {
-      if (state) state.visionAnchorTimer = 0;
+    if (!state || state.visionAnchorTimer <= 0) return;
+    if (state.flow.dir === 'vortex') {
+      state.visionAnchorTimer = 0;
       return;
     }
-    const band = this.playerYBand();
-    let target: number;
-    let rate: number;
-    if (state.visionAnchorTimer > 0) {
-      state.visionAnchorTimer = Math.max(0, state.visionAnchorTimer - dt);
-      target = this.viewH * VISION_ANCHOR_Y;
-      rate = 3.2;
-    } else {
-      target = AmphiberCore.clamp(state.player.y, this.viewH * band.min, this.viewH * band.max);
-      rate = 6;
-    }
-    if (target === state.player.y) return;
-    const k = 1 - Math.exp(-rate * dt);
-    const dy = (target - state.player.y) * k;
-    state.player.y += dy;
-    if (Math.sign(state.player.vy) === -Math.sign(target - state.player.y)) state.player.vy *= 1 - k;
+    state.visionAnchorTimer = Math.max(0, state.visionAnchorTimer - dt);
+    const target = this.viewH * (isLateralFlow(state.flow.dir) ? VISION_ANCHOR_Y : PLAYER_START_Y);
+    const k = 1 - Math.exp(-3.2 * dt);
+    state.player.y += (target - state.player.y) * k;
+    state.player.vy *= 1 - k;
   }
 
   /** Keeps Amphi inside the visible screen even when the logical frame is larger (diagonal / vortex). */
@@ -2899,7 +2892,7 @@ export class GameEngine {
     this.victoryTimer = 0;
 
     this.state.player.x = this.viewW * 0.5;
-    this.state.player.y = this.viewH * 0.34;
+    this.state.player.y = this.viewH * PLAYER_START_Y;
     this.state.player.vx = 0;
     this.state.player.vy = 0;
     this.state.player.angle = Math.PI * 0.5;
@@ -2943,6 +2936,11 @@ export class GameEngine {
     flow.segmentLeft = 280 + flow.rng.next() * 60;
     flow.enabled = this.modeRules.flows;
     this.resize(this.screenW, this.screenH);
+    // resize() still sees the title mode here and would park Amphi at the menu showcase slot
+    this.state.player.x = this.viewW * 0.5;
+    this.state.player.y = this.viewH * PLAYER_START_Y;
+    this.state.steerTargetX = this.state.player.x;
+    this.state.steerTargetY = this.state.player.y;
 
     // Pre-populate slices covering viewport + lookahead buffer
     while (this.state.nextSliceY < this.viewH + CONFIG.SLICE_HEIGHT * 5) {

@@ -421,3 +421,20 @@ for (const dir of ['right', 'left'] as const) {
     engine.dispose();
   });
 }
+
+test('START POSITION: a dive always starts near the top, wherever the menu showcase Amphi was swimming', () => {
+  const storage = new MemoryStorage();
+  const engine = createGameEngine({
+    random: createDeterministicRandom(5),
+    createSaveManager: () => new SaveManager({ storage }),
+    createSoundEngine: (opts) => new SoundEngine({ ...opts, createAudioContext: () => null })
+  });
+  engine.initialize({ viewW: 450, viewH: 1000 });
+  engine.setTitleShowcaseY(0.75);
+  for (let i = 0; i < 30; i++) engine.update(1 / 60);
+  engine.startDive(true, 11);
+  for (let i = 0; i < 120; i++) engine.update(1 / 60);
+  const p = engine.getPlayerScreenPosition()!;
+  assert.ok(p.y / p.screenH <= 0.16, `Amphi starts at ${(p.y / p.screenH).toFixed(2)} of the screen height`);
+  engine.dispose();
+});

@@ -72,3 +72,21 @@ Web Audio: no hay samples ni pistas de terceros.
 
 Las compras y anuncios solo dan cosméticos, perlas cosméticas o comodidad (doble de perlas tras una partida,
 siempre voluntario). Nunca vidas, mejoras de partida ni ventajas de puntuación.
+
+## APK de prueba y actualizaciones
+
+- Los APK de prueba (`apk-prueba`) se firman con una clave **de depuración fija** incluida en el repositorio (`android/app/amphiber-debug.keystore`, contraseña pública `android`). Así cada APK nuevo se instala **encima** del anterior y conserva el progreso guardado. Esa clave es pública y solo sirve para pruebas: nunca se usa para Google Play.
+- El `versionCode` sube solo en cada compilación de CI (`github.run_number`), requisito de Android para actualizar.
+- La versión de Play (`com.amphiber.echo`) y la de prueba (`com.amphiber.echo.debug`) son apps distintas: pueden convivir en el mismo teléfono y no comparten partidas guardadas.
+- Para publicar en Play se usa siempre la clave de release privada (Play App Signing). Debe guardarse con copia de seguridad: si se pierde, no se pueden publicar actualizaciones de la app.
+
+## Pendiente: sincronización con Google Play Juegos (logros y progreso)
+
+Anotado para una fase posterior. Requiere la cuenta del desarrollador en Play Console.
+
+1. **Play Games Services v2:** crear el proyecto de juego en Play Console, vincularlo con la app y obtener el `APP_ID`. Añadir el plugin nativo (p. ej. un plugin de Capacitor para Play Games o un puente propio en `MainActivity`). El inicio de sesión es automático en v2.
+2. **Logros:** dar de alta en Play Console los logros de `src/game/content/achievements` (mismo id → id de Play). Al desbloquear uno en `progression.ts`, llamar también a `unlockAchievement`. Los incrementales (p. ej. "usa el sonar 1000 veces") usan `incrementAchievement`.
+3. **Tablas de clasificación (opcional):** profundidad máxima, desafío diario y contrarreloj.
+4. **Progreso en la nube (Saved Games / Snapshots):** guardar el perfil de `metaStore` (JSON ya versionado y validado por `normalizeMetaProfile`) en un snapshot. Al iniciar, si hay snapshot remoto, fusionar con el local tomando el máximo de cada progreso: XP, perlas, desbloqueos (unión), récords y logros. El campo `updatedAt` decide en caso de conflicto.
+5. **Privacidad:** actualizar `public/privacy.html` y la sección "Seguridad de los datos" de Play Console (ID de jugador de Play Games y datos de partida guardados en la nube).
+6. **itch.io / web:** no usan Google. Opcional: exportar o importar el progreso como archivo desde Ajustes.

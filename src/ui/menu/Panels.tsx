@@ -96,6 +96,10 @@ function CollectionPanel({ meta, engine }: { meta: Readonly<MetaProfile>; engine
   const ownInput = { level, unlocked: meta.unlocks.cosmetics, achievements: meta.achievements, relics: meta.relics.length };
   const equip = (c: CosmeticDefinition) =>
     engine.getMetaStore()?.update((p) => {
+      if (!isCosmeticOwned(c, ownInput)) return;
+      // Items earned by level / achievement / relics are recorded as unlocked so the saved
+      // selection survives profile validation (which only trusts the unlock list)
+      if (!p.unlocks.cosmetics.includes(c.id)) p.unlocks.cosmetics.push(c.id);
       p.selection[c.slot] = c.id;
     }, true);
   const buy = (c: CosmeticDefinition) =>

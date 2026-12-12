@@ -104,3 +104,6 @@ app/src/main/res/xml/config.xml
 keystore.properties
 *.jks
 *.keystore
+
+# Shared DEBUG-only key so test APKs from CI update in place (never used for Play releases)
+!app/amphiber-debug.keystore
