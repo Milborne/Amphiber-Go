@@ -15,7 +15,8 @@
     "build:android": "vite build --mode android && cap sync android",
     "android:apk": "npm run build:android && cd android && ./gradlew assembleDebug",
     "android:aab": "npm run build:android && cd android && ./gradlew bundleRelease",
-    "check": "tsc --noEmit && npm test"
+    "check": "tsc --noEmit && npm test",
+    "offline": "vite build --mode itch --outDir dist-offline && node scripts/offline.mjs dist-offline"
   },
   "dependencies": {
     "@capacitor-community/admob": "^9.0.0",

@@ -10,3 +10,4 @@ dist-itch/
 release/
 !.env.itch
 !.env.android
+dist-offline/

@@ -555,7 +555,7 @@ export class InputController {
       return { preventDefault };
     }
 
-    if (code === 'Space' && !repeat) {
+    if (code === 'Space' && !repeat && !this.state.spaceHeld) {
       this.callbacks.onUserGesture?.();
       this.state.spaceHeld = true;
       this.state.spaceDuration = 0;
@@ -662,6 +662,8 @@ export function attachInputListeners(
   };
 
   const onKeyDown = (e: KeyboardEvent): void => {
+    if (['SELECT','BUTTON'].includes((e.target as HTMLElement)?.tagName) &&
+        ['Space','Enter','ArrowDown','ArrowUp'].includes(e.code)) return;
     const result = controller.handleKeyDown({
       code: e.code,
       repeat: e.repeat,

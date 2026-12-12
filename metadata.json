@@ -1,6 +1,6 @@
 {
-  "name": "AMPHIBER-GO",
-  "description": "Underwater sonar survival arcade game. Emit echo pulses to illuminate the dark depths, evade sound-reactive hazards, and descend through shifting biomes.",
+  "name": "Amphiber · Echo del Abismo",
+  "description": "Desciende por seis biomas, usa tu sonar y enfréntate al Leviatán.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }

@@ -15,6 +15,7 @@ npm run check      # tsc + tests (node:test)
 
 - `npm run build:web`: PWA offline en `dist/`
 - `npm run build:itch`: `release/amphiber-itch-html5.zip` (sin SDK de Google)
+- `npm run offline`: un único `dist-offline/Amphiber.html` que se abre sin servidor
 - `npm run android:apk` / `npm run android:aab`: Capacitor Android (Node ≥ 24, JDK 21, Android SDK)
 
 CI (`.github/workflows/build.yml`) genera el ZIP de itch, el APK de prueba y el AAB.
