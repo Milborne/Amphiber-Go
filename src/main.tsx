@@ -13,3 +13,12 @@ createRoot(rootEl).render(
     <App />
   </StrictMode>
 );
+
+// Offline support for the plain web build (itch.io and Capacitor already ship local files).
+if (import.meta.env.PROD && import.meta.env.VITE_PLATFORM !== 'itch' && import.meta.env.VITE_PLATFORM !== 'android' && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {
+      /* offline cache is optional */
+    });
+  });
+}

@@ -422,5 +422,22 @@ export const EN: Record<string, string> = {
   "hud.charging": "Charging",
   "hud.echo": "Echo",
   "hud.stealth": "Stealth",
-  "hud.tutorial": "Swipe to swim · Tap to echo · Hold for a charged pulse"
+  "hud.tutorial": "Swipe to swim · Tap to echo · Hold for a charged pulse",
+  "privacy.title": "Privacy & ads",
+  "privacy.local": "Your progress is stored only on this device. We don't create accounts or send personal data to our servers.",
+  "privacy.ads": "On Google Play you can watch optional rewarded ads (for example, ×2 pearls). There are never forced ads during play. Google may use device identifiers according to your consent.",
+  "privacy.noAds": "This version shows no ads and uses no Google services. The game is free; if you enjoy it you can voluntarily support development.",
+  "privacy.status": "Ad consent",
+  "privacy.consent.unknown": "Not decided",
+  "privacy.consent.granted": "Granted",
+  "privacy.consent.denied": "Denied",
+  "privacy.manage": "Manage consent",
+  "privacy.noPayToWin": "Purchases are cosmetic only: they never give gameplay advantages.",
+  "privacy.policy": "Privacy policy",
+  "privacy.support": "Support development (itch.io)",
+  "shop.thanks": "Thank you for your support!",
+  "shop.unavailable": "Store not available in this version",
+  "shop.restored": "Purchases restored",
+  "shop.nothingToRestore": "Nothing to restore",
+  "ads.unavailable": "Ad not available right now"
 };

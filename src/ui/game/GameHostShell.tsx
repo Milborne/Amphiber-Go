@@ -23,6 +23,8 @@ import { HudCenter } from '../hud/HudCenter';
 import { BIOMES } from '../../game/core/biomes';
 import { MenuPanels, type PanelId } from '../menu/Panels';
 import { useMeta } from '../menu/useMeta';
+import { useMonetization } from '../menu/useMonetization';
+import { PrivacyDialog } from '../menu/PrivacyDialog';
 import type { EvolutionId, GameModeId } from '../../game/meta/metaStore';
 
 export interface GameHostShellProps {
@@ -203,6 +205,19 @@ const GameUiOverlay = memo(function GameUiOverlay({
   }, [hostRef]);
   const handleClosePanel = useCallback(() => setPanel(null), []);
   const handleOpenSettingsFromPause = useCallback(() => setPanel('settings'), []);
+  const money = useMonetization(engine);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [rewardedFor, setRewardedFor] = useState<object | null>(null);
+  const handleBuyPremium = useCallback(() => void money.buy('pass_premium_s1'), [money]);
+  const handleRestore = useCallback(() => void money.restore(), [money]);
+  const handlePrivacy = useCallback(() => setPrivacyOpen(true), []);
+  const lastRewards = snapshot.rewards;
+  const handleRewarded = useCallback(() => {
+    if (!lastRewards) return;
+    void money.rewardedDoublePearls(lastRewards.pearls).then((ok) => {
+      if (ok) setRewardedFor(lastRewards);
+    });
+  }, [money, lastRewards]);
 
   return (
     <LocaleProvider locale={snapshot.settings.locale}>
@@ -283,6 +298,8 @@ const GameUiOverlay = memo(function GameUiOverlay({
         planktonBank={snapshot.planktonBank}
         hasAffordableUpgrade={snapshot.hasAffordableUpgrade}
         rewards={snapshot.rewards}
+        onRewardedBonus={money.provider.supportsAds ? handleRewarded : null}
+        rewardedClaimed={rewardedFor !== null && rewardedFor === snapshot.rewards}
         biomeLabel={snapshot.lastRun ? translate(locale, `biome.${Math.max(0, BIOMES.findIndex((b) => b.id === snapshot.lastRun!.biomeId))}`) : undefined}
         runMode={snapshot.runMode}
         completed={snapshot.completed}
@@ -299,7 +316,21 @@ const GameUiOverlay = memo(function GameUiOverlay({
         onClose={handleCloseShop}
         onDiveNow={handleStartDive}
       />
-      <MenuPanels panel={panel} meta={meta} engine={engine} onClose={handleClosePanel} />
+      <MenuPanels
+        panel={panel}
+        meta={meta}
+        engine={engine}
+        onClose={handleClosePanel}
+        onBuyPremium={money.provider.supportsPurchases ? handleBuyPremium : undefined}
+        onPrivacy={handlePrivacy}
+        onRestore={money.provider.supportsPurchases ? handleRestore : undefined}
+      />
+      <PrivacyDialog open={privacyOpen} meta={meta} api={money} onClose={() => setPrivacyOpen(false)} />
+      {money.message && (
+        <div className="run-toast rt-ok" role="status" onAnimationEnd={money.clearMessage}>
+          <div className="rt-title">{translate(locale, money.message)}</div>
+        </div>
+      )}
     </LocaleProvider>
   );
 });

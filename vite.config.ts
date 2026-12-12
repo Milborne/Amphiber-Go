@@ -6,6 +6,14 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // Relative asset URLs: the same build runs from itch.io (iframe / zip), Capacitor
+    // (file-based WebView) and any static host sub-folder.
+    base: './',
+    build: {
+      target: 'es2020',
+      sourcemap: false,
+      chunkSizeWarningLimit: 900
+    },
     plugins: [
       react(),
       tailwindcss(),

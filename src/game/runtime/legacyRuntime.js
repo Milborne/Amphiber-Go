@@ -1,3 +1,4 @@
+import { AdaptiveQuality } from '../../render/adaptiveQuality';
 import { AmphiberCore } from '../core/index';
 import { attachInputListeners } from '../input/inputController';
 import { attachAudioLifecycleListeners } from '../../audio/soundEngine';
@@ -103,12 +104,16 @@ export function createLegacyGameRuntime(options = {}) {
   /* =====================================================================
      LOOP, VIEWPORT & LIFECYCLE ORCHESTRATION
      ===================================================================== */
+  const adaptiveQuality = new AdaptiveQuality();
+
   function resizeViewport() {
     if (!renderer || !engine || disposed) return;
     const width = win.innerWidth || 1280;
     const height = win.innerHeight || 720;
-    const dpr = win.devicePixelRatio || 1;
+    const q = adaptiveQuality.getInfo();
+    const dpr = Math.min(win.devicePixelRatio || 1, q.dprCap);
     renderer.resize(width, height, dpr);
+    if (typeof renderer.setAutoLowQuality === 'function') renderer.setAutoLowQuality(q.lowEffects);
     engine.resize(width, height);
   }
 
@@ -143,6 +148,13 @@ export function createLegacyGameRuntime(options = {}) {
         }
       }
       lastFrameTime = now;
+
+      // Adaptive resolution: step DPR / effects down on slow devices, back up when smooth
+      if (effectiveDt > 0) {
+        const meta = typeof engine.getMeta === 'function' ? engine.getMeta() : null;
+        const settingChanged = meta ? adaptiveQuality.setSetting(meta.settings.quality) : false;
+        if (adaptiveQuality.sample(effectiveDt) || settingChanged) resizeViewport();
+      }
 
       if (effectiveDt > 0) {
         engine.update(effectiveDt);

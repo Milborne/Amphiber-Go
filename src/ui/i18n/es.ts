@@ -422,5 +422,22 @@ export const ES: Record<string, string> = {
   "hud.charging": "Cargando",
   "hud.echo": "Eco",
   "hud.stealth": "Sigilo",
-  "hud.tutorial": "Desliza para nadar · Toca para sonar · Mantén para sonar cargado"
+  "hud.tutorial": "Desliza para nadar · Toca para sonar · Mantén para sonar cargado",
+  "privacy.title": "Privacidad y anuncios",
+  "privacy.local": "Tu progreso se guarda solo en este dispositivo. No creamos cuentas ni enviamos datos personales a nuestros servidores.",
+  "privacy.ads": "En Google Play puedes ver anuncios recompensados opcionales (por ejemplo, ×2 perlas). Nunca aparecen anuncios obligatorios durante la partida. Google puede usar identificadores del dispositivo según tu consentimiento.",
+  "privacy.noAds": "Esta versión no muestra anuncios ni usa servicios de Google. El juego es gratuito; si te gusta, puedes apoyar el desarrollo de forma voluntaria.",
+  "privacy.status": "Consentimiento de anuncios",
+  "privacy.consent.unknown": "Sin decidir",
+  "privacy.consent.granted": "Concedido",
+  "privacy.consent.denied": "Denegado",
+  "privacy.manage": "Gestionar consentimiento",
+  "privacy.noPayToWin": "Las compras son solo cosméticas: nunca dan ventajas en el juego.",
+  "privacy.policy": "Política de privacidad",
+  "privacy.support": "Apoyar el desarrollo (itch.io)",
+  "shop.thanks": "¡Gracias por tu apoyo!",
+  "shop.unavailable": "Tienda no disponible en esta versión",
+  "shop.restored": "Compras restauradas",
+  "shop.nothingToRestore": "No hay compras que restaurar",
+  "ads.unavailable": "Anuncio no disponible ahora"
 };

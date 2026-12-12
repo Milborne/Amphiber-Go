@@ -15,7 +15,7 @@ test('entry HTML has zero external CDN library dependencies and boots React + ex
     false,
     'Should not load external CDN script tags'
   );
-  assert.equal(/<link[^>]+href=/i.test(html), false, 'Should not load external stylesheet/font links');
+  assert.equal(/<link[^>]+href=["'](?:https?:)?\/\//i.test(html), false, 'Should not load external stylesheet/font links');
   assert.equal(
     html.includes('src="/src/main.tsx"'),
     true,

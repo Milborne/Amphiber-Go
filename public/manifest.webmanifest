@@ -1,0 +1,16 @@
+{
+  "name": "Amphiber: Echo del Abismo",
+  "short_name": "Amphiber",
+  "description": "Arcade roguelite submarino: ilumina el abismo con tu sonar.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#03101c",
+  "theme_color": "#03101c",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
