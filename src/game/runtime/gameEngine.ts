@@ -7,6 +7,22 @@ import {
   type CreatureContext
 } from '../systems/creatures';
 import { isCreature, type CreatureEntity } from '../core/worldGen';
+import {
+  FLOW_ANGLE,
+  angleDelta,
+  canonicalToScreen,
+  computeLogicalFrame,
+  easeInOutCubic,
+  flowSegmentLength,
+  getPacedScrollSpeed,
+  getPaceTier,
+  pickFlowEvent,
+  pickNextFlow,
+  screenToCanonical,
+  type FlowDirection,
+  type FlowEventKind,
+  type LogicalFrame
+} from '../core/flow';
 import { deepEqual } from './deepEqual';
 import {
   BIOMES,
@@ -110,7 +126,8 @@ export function createDefaultHudSnapshot(): HudSnapshot {
     abilityCharge: 1,
     abilityReady: true,
     shieldActive: false,
-    settings: DEFAULT_SETTINGS
+    settings: DEFAULT_SETTINGS,
+    flow: { dir: 'down', phase: 'stable', next: 'down', event: 'none' }
   };
 }
 
@@ -196,6 +213,52 @@ interface InternalSimulationState {
   inks: InkCloudEntity[];
   /** Highest danger level observed this frame (0..3) for adaptive music & HUD. */
   danger: number;
+  flow: FlowState;
+}
+
+export type FlowPhase = 'stable' | 'warning' | 'turning';
+
+export interface FlowState {
+  dir: FlowDirection;
+  phase: FlowPhase;
+  timer: number;
+  next: FlowDirection;
+  fromAngle: number;
+  toAngle: number;
+  swapped: boolean;
+  segmentLeft: number;
+  veil: number;
+  event: FlowEventKind;
+  eventTimer: number;
+  surgeMult: number;
+  swarmMult: number;
+  rng: SeededRng;
+  shifts: number;
+  enabled: boolean;
+}
+
+export const FLOW_WARNING_SEC = 2.2;
+export const FLOW_TURN_SEC = 1.5;
+
+function createFlowState(): FlowState {
+  return {
+    dir: 'down',
+    phase: 'stable',
+    timer: 0,
+    next: 'down',
+    fromAngle: 0,
+    toAngle: 0,
+    swapped: false,
+    segmentLeft: 300,
+    veil: 0,
+    event: 'none',
+    eventTimer: 0,
+    surgeMult: 1,
+    swarmMult: 1,
+    rng: createSeededRng(1),
+    shifts: 0,
+    enabled: true
+  };
 }
 
 export interface ProjectileEntity {
@@ -277,6 +340,10 @@ export class GameEngine {
 
   private viewW = 1280;
   private viewH = 720;
+  private screenW = 1280;
+  private screenH = 720;
+  private logicalFrame: LogicalFrame = { width: 1280, height: 720, usableWidth: 1280, usableOffset: 0 };
+  private readonly tmpVec = { x: 0, y: 0 };
 
   // Pre-allocated mutable wrapper returned as read-only CanvasRenderFrameState (zero per-frame GC).
   private renderFrameCache: {
@@ -316,6 +383,10 @@ export class GameEngine {
     reducedFlashes: boolean;
     screenShake: boolean;
     quality: 'auto' | 'high' | 'low';
+    logicalW: number;
+    logicalH: number;
+    flowVeil: number;
+    flowDir: FlowDirection;
   } | null = null;
   private darknessSmoothed = 0.34;
 
@@ -442,7 +513,8 @@ export class GameEngine {
       abilityFlash: 0,
       projectiles: [],
       inks: [],
-      danger: 0
+      danger: 0,
+      flow: createFlowState()
     };
 
     this.inputController = new InputController({
@@ -502,7 +574,11 @@ export class GameEngine {
       danger: 0,
       reducedFlashes: false,
       screenShake: true,
-      quality: 'auto'
+      quality: 'auto',
+      logicalW: this.viewW,
+      logicalH: this.viewH,
+      flowVeil: 0,
+      flowDir: 'down'
     };
 
     this.initialized = true;
@@ -554,8 +630,14 @@ export class GameEngine {
    * and re-seeding marine snow particles.
    */
   resize(width: number, height: number): void {
-    const safeW = Number.isFinite(width) && width > 0 ? width : 1280;
-    const safeH = Number.isFinite(height) && height > 0 ? height : 720;
+    const rawW = Number.isFinite(width) && width > 0 ? width : 1280;
+    const rawH = Number.isFinite(height) && height > 0 ? height : 720;
+    this.screenW = rawW;
+    this.screenH = rawH;
+    const flowDir: FlowDirection = this.state ? this.state.flow.dir : 'down';
+    this.logicalFrame = computeLogicalFrame(flowDir, rawW, rawH);
+    const safeW = this.logicalFrame.width;
+    const safeH = this.logicalFrame.height;
     this.viewW = safeW;
     this.viewH = safeH;
     this.creatureCtx.viewW = safeW;
@@ -746,6 +828,11 @@ export class GameEngine {
     this.state.gapBeacon.reveal = 0;
     this.state.titlePulseTimer = 1.1;
 
+    this.state.flow.dir = 'down';
+    this.state.flow.phase = 'stable';
+    this.state.flow.veil = 0;
+    this.state.camAngle = 0;
+    this.resize(this.screenW, this.screenH);
     this.state.player.x = this.viewW * 0.5;
     this.state.player.y = this.viewH * 0.2;
     this.state.player.vx = 0;
@@ -996,7 +1083,8 @@ export class GameEngine {
 
     // Scroll speed & depth progression
     const diff = AmphiberCore.getDifficulty(state.depthMeters);
-    const scrollDy = diff.scrollSpeed * dt;
+    this.stepFlow(dt);
+    const scrollDy = this.getEffectiveScrollSpeed() * dt;
     state.depthMeters += scrollDy / CONFIG.PIXELS_PER_METER;
 
     // Check biome transition every 500m
@@ -1062,6 +1150,15 @@ export class GameEngine {
     const { kx, ky } = this.inputController.getKeyboardAxes();
 
     let currentForceX = 0;
+    let currentForceY = 0;
+    if (state.flow.dir === 'vortex' && state.flow.phase === 'stable') {
+      // Whirlpool: orbital push around the arena centre
+      const ox = state.player.x - this.viewW * 0.5;
+      const oy = state.player.y - this.viewH * 0.5;
+      const od = Math.hypot(ox, oy) || 1;
+      currentForceX += (-oy / od) * 150 - (ox / od) * 25;
+      currentForceY += (ox / od) * 150 - (oy / od) * 25;
+    }
     for (let i = 0; i < state.currents.length; i++) {
       const cur = state.currents[i];
       if (state.player.y >= cur.y && state.player.y <= cur.y + cur.height) {
@@ -1120,6 +1217,7 @@ export class GameEngine {
         pointerX: state.steerTargetX,
         pointerY: state.steerTargetY,
         currentForceX,
+        currentForceY,
         viewW: this.viewW,
         viewH: this.viewH,
         accelMult: evo.speedMult
@@ -1135,6 +1233,7 @@ export class GameEngine {
     state.player.squashY = moved.squashY;
 
     this.stepAbility(dt);
+    this.clampPlayerToScreen();
 
     // Creature luminous trail particles
     state.player.trailTimer -= dt;
@@ -1422,6 +1521,216 @@ export class GameEngine {
     this.pools.texts.update(dt);
 
     this.publishSnapshot(discreteUiTransition);
+  }
+
+  /* =====================================================================
+     MULTIDIRECTIONAL FLOW (Phase 3)
+     ===================================================================== */
+
+  getScreenSize(): { readonly width: number; readonly height: number } {
+    return { width: this.screenW, height: this.screenH };
+  }
+
+  /** Effective scroll speed: pace table × surge × flow fairness × transition slow-down. */
+  protected getEffectiveScrollSpeed(): number {
+    const state = this.state;
+    if (!state) return CONFIG.BASE_SCROLL_SPEED;
+    const flow = state.flow;
+    // Horizontal sections on portrait screens get less look-ahead: keep reaction time fair
+    const fairness = Math.max(0.72, Math.min(1, this.viewH / Math.max(this.screenW, this.screenH)));
+    const transition = flow.phase === 'turning' ? 0.4 : flow.phase === 'warning' ? 0.85 : 1;
+    return getPacedScrollSpeed(state.depthMeters, flow.surgeMult * this.getScrollMult()) * fairness * transition;
+  }
+
+  /** Extension hooks for modes / bonuses. */
+  protected getScrollMult(): number {
+    return 1;
+  }
+
+  protected getHazardDensityMult(): number {
+    return 1;
+  }
+
+  protected getBiomeOverride(): number | undefined {
+    return undefined;
+  }
+
+  protected isFlowEnabled(): boolean {
+    return this.state ? this.state.flow.enabled : false;
+  }
+
+  protected getSliceGapBoost(): number {
+    const state = this.state;
+    if (!state) return 0;
+    if (state.flow.phase !== 'stable') return 0.22;
+    if (state.flow.dir === 'vortex') return 0.5;
+    return 0;
+  }
+
+  private stepFlow(dt: number): void {
+    const state = this.state;
+    if (!state) return;
+    const flow = state.flow;
+
+    // Timed underwater events after a shift
+    if (flow.eventTimer > 0) {
+      flow.eventTimer = Math.max(0, flow.eventTimer - dt);
+      if (flow.eventTimer === 0) {
+        flow.surgeMult = 1;
+        flow.swarmMult = 1;
+        flow.event = 'none';
+        this.publishSnapshot(true);
+      }
+    }
+
+    if (flow.phase === 'stable') {
+      if (flow.dir === 'vortex') state.camAngle += dt * 0.32;
+      if (!this.isFlowEnabled()) return;
+      const metersThisFrame = (this.getEffectiveScrollSpeed() * dt) / CONFIG.PIXELS_PER_METER;
+      flow.segmentLeft -= metersThisFrame;
+      if (flow.segmentLeft <= 0) {
+        const next = pickNextFlow(flow.dir, state.depthMeters, flow.rng.next(), flow.rng.next());
+        if (next === flow.dir) {
+          flow.segmentLeft = flowSegmentLength(next, state.depthMeters, flow.rng.next());
+          return;
+        }
+        flow.next = next;
+        flow.phase = 'warning';
+        flow.timer = FLOW_WARNING_SEC;
+        this.audio?.playFlowWarning();
+        this.vibrate('warning', 0);
+        this.emitEvent({ type: 'flowWarning', from: flow.dir, to: next, depth: Math.floor(state.depthMeters) });
+        this.publishSnapshot(true);
+      }
+      return;
+    }
+
+    if (flow.phase === 'warning') {
+      flow.timer -= dt;
+      if (flow.timer <= 0) {
+        flow.phase = 'turning';
+        flow.timer = FLOW_TURN_SEC;
+        flow.swapped = false;
+        flow.fromAngle = state.camAngle;
+        const target = FLOW_ANGLE[flow.next];
+        flow.toAngle = flow.fromAngle + angleDelta(flow.fromAngle, target);
+        this.audio?.playFlowWhoosh();
+        this.publishSnapshot(true);
+      }
+      return;
+    }
+
+    // Turning: ease camera, swap logical frame at the midpoint under a current veil
+    flow.timer -= dt;
+    const t = 1 - Math.max(0, flow.timer) / FLOW_TURN_SEC;
+    state.camAngle = flow.fromAngle + (flow.toAngle - flow.fromAngle) * easeInOutCubic(t);
+    flow.veil = Math.sin(Math.min(1, t) * Math.PI) * 0.85;
+    if (!flow.swapped && t >= 0.5) {
+      flow.swapped = true;
+      this.swapFlowFrame(flow.next);
+    }
+    if (flow.timer <= 0) {
+      state.camAngle = flow.toAngle;
+      if (flow.dir !== 'vortex') {
+        // Normalize to keep angles bounded
+        state.camAngle = FLOW_ANGLE[flow.dir];
+      }
+      flow.phase = 'stable';
+      flow.veil = 0;
+      flow.segmentLeft = flowSegmentLength(flow.dir, state.depthMeters, flow.rng.next());
+      flow.shifts++;
+      const ev = flow.dir === 'down' ? 'none' : pickFlowEvent(state.depthMeters, flow.rng.next());
+      this.startFlowEvent(ev);
+      this.emitEvent({
+        type: 'flowShift',
+        dir: flow.dir,
+        event: ev,
+        depth: Math.floor(state.depthMeters),
+        paceKey: getPaceTier(state.depthMeters).labelKey
+      });
+      this.publishSnapshot(true);
+    }
+  }
+
+  private startFlowEvent(ev: FlowEventKind): void {
+    const state = this.state;
+    if (!state) return;
+    const flow = state.flow;
+    flow.event = ev;
+    if (ev === 'surge') {
+      flow.surgeMult = 1.35;
+      flow.eventTimer = 8;
+    } else if (ev === 'swarm') {
+      flow.swarmMult = 1.7;
+      flow.eventTimer = 10;
+    } else if (ev === 'secret') {
+      flow.eventTimer = 6;
+      this.onSecretOpportunity();
+    } else {
+      flow.eventTimer = 0;
+    }
+  }
+
+  /** Hook used by the secrets system (M4) to place a hidden entrance after a shift. */
+  protected onSecretOpportunity(): void {}
+
+  /**
+   * Rebuilds the world in the new logical frame. The camera angle is identical before and
+   * after, so Amphi keeps its exact on-screen position while the new currents rotate in.
+   */
+  private swapFlowFrame(next: FlowDirection): void {
+    const state = this.state;
+    if (!state || !this.pools) return;
+    const oldW = this.viewW;
+    const oldH = this.viewH;
+    const oldPX = state.player.x;
+    const oldPY = state.player.y;
+    state.flow.dir = next;
+    this.resize(this.screenW, this.screenH);
+    const shiftX = (this.viewW - oldW) * 0.5;
+    const shiftY = (this.viewH - oldH) * 0.5;
+    state.player.x = oldPX + shiftX;
+    state.player.y = oldPY + shiftY;
+    state.player.vx *= 0.3;
+    state.player.vy *= 0.3;
+    state.steerTargetX += shiftX;
+    state.steerTargetY += shiftY;
+    this.clampPlayerToScreen();
+
+    state.slices.length = 0;
+    state.hazards.length = 0;
+    state.plankton.length = 0;
+    state.currents.length = 0;
+    state.projectiles.length = 0;
+    state.inks.length = 0;
+    const band = this.logicalFrame;
+    state.lastCenterX = AmphiberCore.clamp(
+      state.player.x,
+      band.usableOffset + band.usableWidth * 0.3,
+      band.usableOffset + band.usableWidth * 0.7
+    );
+    state.nextSliceY = -CONFIG.SLICE_HEIGHT * 3;
+    while (state.nextSliceY < this.viewH + CONFIG.SLICE_HEIGHT * 5) {
+      this.appendWorldSlice(false);
+    }
+    this.initMarineSnow();
+  }
+
+  /** Keeps Amphi inside the visible screen even when the logical frame is larger (diagonal / vortex). */
+  private clampPlayerToScreen(): void {
+    const state = this.state;
+    if (!state) return;
+    if (state.camAngle === 0 && this.viewW === this.screenW && this.viewH === this.screenH) return;
+    const frame = { width: this.viewW, height: this.viewH };
+    const sp = canonicalToScreen(state.player.x, state.player.y, state.camAngle, frame, this.screenW, this.screenH, this.tmpVec);
+    const m = 26;
+    const cx = AmphiberCore.clamp(sp.x, m, this.screenW - m);
+    const cy = AmphiberCore.clamp(sp.y, m + 40, this.screenH - m - 60);
+    if (cx !== sp.x || cy !== sp.y) {
+      const back = screenToCanonical(cx, cy, state.camAngle, frame, this.screenW, this.screenH, this.tmpVec);
+      state.player.x = back.x;
+      state.player.y = back.y;
+    }
   }
 
   /* =====================================================================
@@ -1722,6 +2031,10 @@ export class GameEngine {
     cache.reducedFlashes = settings.reducedFlashes;
     cache.screenShake = settings.screenShake;
     cache.quality = settings.quality;
+    cache.logicalW = this.viewW;
+    cache.logicalH = this.viewH;
+    cache.flowVeil = this.state.flow.veil;
+    cache.flowDir = this.state.flow.dir;
     return cache;
   }
 
@@ -1781,7 +2094,13 @@ export class GameEngine {
       abilityCharge: Math.floor(this.state.abilityCharge * 20) / 20,
       abilityReady: this.state.abilityCharge >= 1,
       shieldActive: this.state.shieldTimer > 0,
-      settings: this.metaStore ? this.metaStore.get().settings : DEFAULT_SETTINGS
+      settings: this.metaStore ? this.metaStore.get().settings : DEFAULT_SETTINGS,
+      flow: {
+        dir: this.state.flow.dir,
+        phase: this.state.flow.phase,
+        next: this.state.flow.next,
+        event: this.state.flow.event
+      }
     };
   }
 
@@ -1980,6 +2299,25 @@ export class GameEngine {
       this.activePalette.current[c] = BIOMES[0].currentColor[c];
     }
 
+    // Reset multidirectional flow to a plain descent with a deterministic schedule
+    const flow = this.state.flow;
+    flow.dir = 'down';
+    flow.phase = 'stable';
+    flow.timer = 0;
+    flow.next = 'down';
+    flow.fromAngle = 0;
+    flow.toAngle = 0;
+    flow.swapped = false;
+    flow.veil = 0;
+    flow.event = 'none';
+    flow.eventTimer = 0;
+    flow.surgeMult = 1;
+    flow.swarmMult = 1;
+    flow.shifts = 0;
+    flow.rng = createSeededRng((this.state.runSeed ^ 0x9e3779b9) >>> 0);
+    flow.segmentLeft = 280 + flow.rng.next() * 60;
+    this.resize(this.screenW, this.screenH);
+
     // Pre-populate slices covering viewport + lookahead buffer
     while (this.state.nextSliceY < this.viewH + CONFIG.SLICE_HEIGHT * 5) {
       this.appendWorldSlice(false);
@@ -1999,11 +2337,15 @@ export class GameEngine {
       this.state,
       {
         lastCenterX: this.state.lastCenterX,
-        viewW: this.viewW,
+        viewW: this.logicalFrame.usableWidth,
+        usableOffset: this.logicalFrame.usableOffset,
         sliceY: this.state.nextSliceY,
         projectedDepth,
         sliceCounter: this.state.sliceCounter,
-        allowSpawns
+        allowSpawns: allowSpawns && this.state.flow.phase === 'stable',
+        gapBoost: this.getSliceGapBoost(),
+        hazardDensityMult: this.state.flow.swarmMult * this.getHazardDensityMult(),
+        biomeOverride: this.getBiomeOverride()
       },
       this.state.worldRng
     );

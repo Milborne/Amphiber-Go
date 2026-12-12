@@ -6,6 +6,7 @@ import type { GameEngine } from './gameEngine';
 import type { MetaStore, MetaStoreOptions } from '../meta/metaStore';
 import type { EvolutionId, MetaSettings } from '../meta/metaStore';
 import type { AbilityKind } from '../content/evolutions';
+import type { FlowDirection, FlowEventKind } from '../core/flow';
 
 export type { GameMode };
 
@@ -91,6 +92,13 @@ export interface HudSnapshot {
   readonly shieldActive: boolean;
   /** Persisted player settings (control layout, volumes, locale, quality). */
   readonly settings: Readonly<MetaSettings>;
+  /** Multidirectional current state for HUD warnings. */
+  readonly flow: {
+    readonly dir: FlowDirection;
+    readonly phase: 'stable' | 'warning' | 'turning';
+    readonly next: FlowDirection;
+    readonly event: FlowEventKind;
+  };
 }
 
 /**
@@ -150,6 +158,19 @@ export type GameEngineEvent =
       readonly biomeIndex: number;
       readonly depth: number;
       readonly milestoneMeters: number;
+    }
+  | {
+      readonly type: 'flowWarning';
+      readonly from: FlowDirection;
+      readonly to: FlowDirection;
+      readonly depth: number;
+    }
+  | {
+      readonly type: 'flowShift';
+      readonly dir: FlowDirection;
+      readonly event: FlowEventKind;
+      readonly depth: number;
+      readonly paceKey: string;
     }
   | {
       readonly type: 'abilityActivated';

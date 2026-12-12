@@ -121,6 +121,8 @@ export interface CanvasRenderFrameState {
   /** Logical (canonical) simulation viewport; defaults to the screen viewport. */
   readonly logicalW?: number;
   readonly logicalH?: number;
+  /** 0..1 current-veil intensity during a flow transition. */
+  readonly flowVeil?: number;
 }
 
 export interface RenderProjectile {
@@ -355,6 +357,10 @@ export class CanvasRenderer {
     this.renderFloatingTexts(ctx, frame);
     ctx.restore();
 
+    // Current veil during multidirectional flow transitions (screen space)
+    const veil = frame.flowVeil ?? 0;
+    if (veil > 0.01) this.renderFlowVeil(ctx, frame, veil, viewW, viewH);
+
     // Subtle peripheral vignette when at 1 life
     if (frame.mode === 'playing' && frame.lives === 1) {
       const pulse = (frame.reducedFlashes ? 0.1 : 0.14) + 0.07 * Math.sin(frame.time * 4.5);
@@ -373,6 +379,30 @@ export class CanvasRenderer {
     }
 
     ctx.restore();
+  }
+
+  private renderFlowVeil(
+    ctx: CanvasRenderingContext2D,
+    frame: CanvasRenderFrameState,
+    veil: number,
+    w: number,
+    h: number
+  ): void {
+    ctx.fillStyle = `rgba(2,10,22,${(veil * 0.75).toFixed(3)})`;
+    ctx.fillRect(0, 0, w, h);
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const maxR = Math.hypot(w, h) * 0.55;
+    ctx.strokeStyle = rgbStr(frame.palette.current, veil * 0.5);
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 22; i++) {
+      const a = i * 2.39996 + frame.time * 2.4;
+      const r0 = ((i * 53 + frame.time * 260) % maxR) + 20;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r0, a, a + 0.5 + veil * 0.6);
+      ctx.stroke();
+    }
   }
 
   /** Enables the automatic low-quality path (set by the runtime when FPS drops). */

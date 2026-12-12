@@ -273,6 +273,14 @@ export interface AppendWorldSliceParams {
   readonly projectedDepth: number;
   readonly sliceCounter: number;
   readonly allowSpawns: boolean;
+  /** Horizontal offset of the generation band inside the logical frame (diagonal flows). */
+  readonly usableOffset?: number;
+  /** Extra corridor width ratio (flow transitions, whirlpools, safe routes). */
+  readonly gapBoost?: number;
+  /** Multiplier applied to hazard spawn chance (creature swarm events). */
+  readonly hazardDensityMult?: number;
+  /** Forces a biome (e.g. the Leviathan lair) instead of depth cycling. */
+  readonly biomeOverride?: number;
 }
 
 /**
@@ -327,8 +335,18 @@ export function appendProceduralWorldSlice(
   rng: SeededRng
 ): number {
   const { lastCenterX, viewW, sliceY, projectedDepth, sliceCounter, allowSpawns } = params;
-  const geom = generateTunnelSlice(lastCenterX, viewW, projectedDepth, rng.next());
-  const biomeIdx = getBiomeIndex(projectedDepth);
+  const offset = params.usableOffset ?? 0;
+  const rawGeom = generateTunnelSlice(lastCenterX - offset, viewW, projectedDepth, rng.next(), params.gapBoost ?? 0);
+  const geom =
+    offset !== 0
+      ? {
+          leftX: rawGeom.leftX + offset,
+          rightX: rawGeom.rightX + offset,
+          centerX: rawGeom.centerX + offset,
+          gapWidth: rawGeom.gapWidth
+        }
+      : rawGeom;
+  const biomeIdx = params.biomeOverride ?? getBiomeIndex(projectedDepth);
 
   world.slices.push({
     y: sliceY,
@@ -340,7 +358,7 @@ export function appendProceduralWorldSlice(
     revealRight: 0,
     revealMaxDur: 2.8,
     kelpPhase: rng.next() * Math.PI * 2,
-    hasKelp: biomeIdx === 1 && sliceCounter % 2 === 0
+    hasKelp: (biomeIdx === 1 && sliceCounter % 2 === 0) || (biomeIdx === 4 && sliceCounter % 3 === 0)
   });
 
   if (!allowSpawns) {
@@ -378,7 +396,7 @@ export function appendProceduralWorldSlice(
   }
 
   // 3. Sound-Reactive Hazards (never blocking entire safe corridor)
-  if (projectedDepth > 75 && sliceCounter % 4 === 0 && rng.next() < diff.hazardDensity * 0.72) {
+  if (projectedDepth > 75 && sliceCounter % 4 === 0 && rng.next() < diff.hazardDensity * 0.72 * (params.hazardDensityMult ?? 1)) {
     const type = selectEnemyFamily(biomeIdx, rng.next());
 
     if (type !== 'coral' && type !== 'jellyfish' && type !== 'sleeper') {

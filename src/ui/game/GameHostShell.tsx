@@ -14,6 +14,7 @@ import { PauseModal } from '../screens/PauseModal';
 import { GameOverModal } from '../screens/GameOverModal';
 import { ResearchStationModal } from '../screens/ResearchStationModal';
 import { ControlZone } from '../hud/ControlZone';
+import { FlowBanner } from '../hud/FlowBanner';
 import { LocaleProvider } from '../i18n';
 
 export interface GameHostShellProps {
@@ -171,6 +172,12 @@ const GameUiOverlay = memo(function GameUiOverlay({
 
   return (
     <LocaleProvider locale={snapshot.settings.locale}>
+      <FlowBanner
+        playing={snapshot.mode === 'playing'}
+        phase={snapshot.flow.phase}
+        next={snapshot.flow.next}
+        event={snapshot.flow.event}
+      />
       <ControlZone
         handedness={snapshot.settings.handedness}
         visible={snapshot.settings.showControlZone}
