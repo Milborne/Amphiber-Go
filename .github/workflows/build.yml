@@ -42,6 +42,8 @@ jobs:
   android:
     needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       AMPHIBER_VERSION_CODE: ${{ github.run_number }}
       AMPHIBER_VERSION_NAME: 1.0.${{ github.run_number }}
@@ -84,3 +86,14 @@ jobs:
           path: |
             android/app/build/outputs/apk/debug/*.apk
             android/app/build/outputs/bundle/release/*.aab
+      - name: Publish test APK as a pre-release (download from the Releases page)
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk amphiber-prueba.apk
+          gh release delete apk-prueba --cleanup-tag --yes || true
+          gh release create apk-prueba amphiber-prueba.apk \
+            --prerelease --target "$GITHUB_SHA" \
+            --title "APK de prueba (${GITHUB_SHA::7})" \
+            --notes "Build de depuración para pruebas (no apto para Google Play). Rama: ${GITHUB_REF_NAME}. Anuncios y compras usan los modos de prueba de Google."
