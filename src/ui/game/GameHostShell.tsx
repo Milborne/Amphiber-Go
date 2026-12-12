@@ -15,6 +15,9 @@ import { GameOverModal } from '../screens/GameOverModal';
 import { ResearchStationModal } from '../screens/ResearchStationModal';
 import { ControlZone } from '../hud/ControlZone';
 import { FlowBanner } from '../hud/FlowBanner';
+import { ActiveBonuses, PerkChoiceModal, SecretBanner } from '../hud/RunExtrasHud';
+import type { BonusId } from '../../game/content/bonuses';
+import type { GameEngineEvent } from '../../game/runtime/contracts';
 import { LocaleProvider } from '../i18n';
 
 export interface GameHostShellProps {
@@ -170,8 +173,23 @@ const GameUiOverlay = memo(function GameUiOverlay({
     hostRef.current?.getEngine()?.endSonarButton();
   }, [hostRef]);
 
+  const handleChoosePerk = useCallback(
+    (id: BonusId) => {
+      hostRef.current?.getEngine()?.choosePerk(id);
+    },
+    [hostRef]
+  );
+  const subscribeGameEvents = useCallback(
+    (listener: (e: GameEngineEvent) => void) => activeHost?.subscribeEvents(listener),
+    [activeHost]
+  );
+  const isPlaying = snapshot.mode === 'playing';
+
   return (
     <LocaleProvider locale={snapshot.settings.locale}>
+      <ActiveBonuses run={snapshot.run} playing={isPlaying} />
+      <SecretBanner run={snapshot.run} playing={isPlaying} subscribe={subscribeGameEvents} />
+      <PerkChoiceModal offers={isPlaying ? snapshot.run.offers : null} perks={snapshot.run.perks} onChoose={handleChoosePerk} />
       <FlowBanner
         playing={snapshot.mode === 'playing'}
         phase={snapshot.flow.phase}

@@ -1,3 +1,4 @@
+import type { ExtrasEvent, RunExtrasSnapshot } from '../systems/runExtras';
 import type { BiomeId, UpgradeId, UpgradeLevels } from '../core/types';
 import type { GameMode } from '../input/inputController';
 import type { SoundEngine, SoundEngineOptions } from '../../audio/soundEngine';
@@ -99,6 +100,8 @@ export interface HudSnapshot {
     readonly next: FlowDirection;
     readonly event: FlowEventKind;
   };
+  /** Roguelite run state: perks, timed bonuses, pending draft, active secret zone. */
+  readonly run: RunExtrasSnapshot;
 }
 
 /**
@@ -178,7 +181,8 @@ export type GameEngineEvent =
       readonly chargeRatio: number;
       readonly energyCost: number;
       readonly depth: number;
-    };
+    }
+  | ExtrasEvent;
 
 export type HudSnapshotListener = (snapshot: HudSnapshot) => void;
 export type GameEngineEventListener = (event: GameEngineEvent) => void;

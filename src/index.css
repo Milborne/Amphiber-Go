@@ -1162,3 +1162,144 @@ body[data-state="playing"] .control-zone { display: flex; }
 @keyframes flow-pop { from { opacity: 0; transform: translate(-50%, -8px) scale(0.94); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
 @keyframes flow-nudge { 50% { opacity: 0.55; } }
 @keyframes flow-spin { to { transform: rotate(360deg); } }
+
+/* ===================== M4–M5: secrets, bonuses, perk draft ===================== */
+.active-bonuses {
+  position: fixed;
+  left: max(10px, env(safe-area-inset-left));
+  top: calc(env(safe-area-inset-top) + 96px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  z-index: 25;
+  pointer-events: none;
+}
+.active-bonuses .ab {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 34px;
+  height: 30px;
+  padding: 0 7px;
+  border-radius: 10px;
+  background: rgba(4, 14, 26, 0.6);
+  border: 1px solid rgba(120, 200, 255, 0.25);
+  backdrop-filter: blur(4px);
+  font: 600 12px/1 system-ui, sans-serif;
+  color: #dff6ff;
+}
+.active-bonuses .ab.perk { opacity: 0.8; height: 24px; }
+.active-bonuses .ab-glyph { font-size: 14px; font-weight: 800; }
+.perk-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px 14px;
+  background: radial-gradient(ellipse at center, rgba(4, 18, 34, 0.78), rgba(1, 6, 12, 0.92));
+  animation: perk-in 0.25s ease-out;
+}
+@keyframes perk-in { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
+.perk-head { text-align: center; color: #e8fbff; }
+.perk-head h2 { margin: 0; font: 800 24px/1.1 system-ui, sans-serif; letter-spacing: 0.04em; }
+.perk-head p { margin: 6px 0 0; opacity: 0.7; font-size: 13px; }
+.perk-cards { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; max-width: 760px; }
+.perk-card {
+  position: relative;
+  width: min(220px, 30vw);
+  min-width: 150px;
+  min-height: 200px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 12px 12px;
+  border-radius: 16px;
+  border: 2px solid;
+  background: linear-gradient(180deg, rgba(10, 30, 52, 0.95), rgba(4, 12, 24, 0.95));
+  color: #e8fbff;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  font-family: system-ui, sans-serif;
+}
+.perk-card:hover, .perk-card:focus-visible { transform: translateY(-4px) scale(1.02); outline: none; }
+.perk-key { position: absolute; top: 8px; left: 10px; font-size: 11px; opacity: 0.5; }
+.perk-glyph { font-size: 34px; font-weight: 900; line-height: 1.1; }
+.perk-name { font-weight: 800; font-size: 16px; text-align: center; }
+.perk-rarity { font-size: 10px; text-transform: uppercase; letter-spacing: 0.12em; opacity: 0.65; }
+.rarity-rare .perk-rarity { color: #7fd8ff; opacity: 1; }
+.rarity-epic .perk-rarity { color: #e59bff; opacity: 1; }
+.perk-desc { font-size: 12.5px; line-height: 1.35; text-align: center; opacity: 0.88; flex: 1; }
+.perk-stack { font-size: 11px; opacity: 0.6; }
+@media (max-width: 560px) {
+  .perk-cards { flex-direction: column; align-items: stretch; width: 100%; max-width: 360px; }
+  .perk-card { width: auto; min-height: 0; flex-direction: row; flex-wrap: wrap; text-align: left; align-items: center; padding: 12px; }
+  .perk-glyph { font-size: 26px; width: 40px; text-align: center; }
+  .perk-name { text-align: left; flex: 1; }
+  .perk-desc { flex-basis: 100%; text-align: left; }
+}
+.secret-banner {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 58px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  padding: 8px 16px;
+  border-radius: 14px;
+  text-align: center;
+  color: #fff;
+  background: rgba(10, 6, 30, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+  max-width: min(92vw, 440px);
+  font-family: system-ui, sans-serif;
+}
+.secret-kicker { font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.75; }
+.secret-name { font-weight: 800; font-size: 17px; }
+.secret-goal { font-size: 12px; opacity: 0.85; margin-top: 2px; }
+.st-cave { border-color: rgba(94, 255, 194, 0.6); }
+.st-sanctuary { border-color: rgba(255, 217, 112, 0.6); }
+.st-wreck { border-color: rgba(255, 170, 110, 0.6); }
+.st-garden { border-color: rgba(214, 130, 255, 0.6); }
+.st-rift { border-color: rgba(130, 120, 255, 0.6); }
+.st-chamber { border-color: rgba(168, 220, 255, 0.6); }
+.st-eye { border-color: rgba(255, 90, 120, 0.7); }
+.run-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 150px);
+  transform: translateX(-50%);
+  z-index: 27;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: rgba(4, 14, 26, 0.72);
+  border: 1px solid rgba(120, 220, 255, 0.35);
+  color: #e8fbff;
+  text-align: center;
+  pointer-events: none;
+  font-family: system-ui, sans-serif;
+  animation: toast-rise 2.6s ease-out forwards;
+  max-width: min(90vw, 360px);
+}
+.rt-title { font-weight: 800; font-size: 14px; }
+.rt-sub { font-size: 11.5px; opacity: 0.8; }
+.rt-ok { border-color: rgba(94, 255, 194, 0.7); }
+.rt-fail { border-color: rgba(255, 123, 147, 0.7); }
+.rt-relic { border-color: rgba(255, 217, 112, 0.8); }
+@keyframes toast-rise {
+  0% { opacity: 0; transform: translate(-50%, 10px); }
+  10% { opacity: 1; transform: translate(-50%, 0); }
+  85% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -8px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .perk-modal, .run-toast { animation: none; }
+}

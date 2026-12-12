@@ -74,6 +74,8 @@ import type {
 import { MetaStore, type MetaProfile, type MetaSettings, type MetaStoreOptions, type EvolutionId } from '../meta/metaStore';
 import { EVOLUTIONS, type AbilityKind } from '../content/evolutions';
 import { Haptics, type HapticPattern } from '../../platform/haptics';
+import { RunExtras, createEmptyRunExtrasSnapshot, type ExtrasEvent, type ExtrasSound } from '../systems/runExtras';
+import type { BonusId } from '../content/bonuses';
 import type {
   GameEngineEvent,
   GameEngineEventListener,
@@ -127,7 +129,8 @@ export function createDefaultHudSnapshot(): HudSnapshot {
     abilityReady: true,
     shieldActive: false,
     settings: DEFAULT_SETTINGS,
-    flow: { dir: 'down', phase: 'stable', next: 'down', event: 'none' }
+    flow: { dir: 'down', phase: 'stable', next: 'down', event: 'none' },
+    run: createEmptyRunExtrasSnapshot()
   };
 }
 
@@ -387,8 +390,59 @@ export class GameEngine {
     logicalH: number;
     flowVeil: number;
     flowDir: FlowDirection;
+    entrances: RunExtras['entrances'];
+    extraObjects: RunExtras['objects'];
+    islands: RunExtras['islands'];
+    secretTint: readonly [number, number, number] | null;
+    secretStrength: number;
+    bubbles: number;
+    ghost: boolean;
   } | null = null;
   private darknessSmoothed = 0.34;
+  private echoTimer = 0;
+  private echoRadius = 0;
+
+  /** Secrets, forks, bonus capsules and the roguelite perk draft (Phases 4–5). */
+  readonly extras: RunExtras = new RunExtras({
+    rng: () => (this.state ? this.state.worldRng.next() : this.randomFn()),
+    viewW: () => this.viewW,
+    viewH: () => this.viewH,
+    playerX: () => (this.state ? this.state.player.x : 0),
+    playerY: () => (this.state ? this.state.player.y : 0),
+    playerRadius: () => (this.state ? EVOLUTIONS[this.state.evolution].radius : CONFIG.PLAYER_RADIUS),
+    depth: () => (this.state ? this.state.depthMeters : 0),
+    biome: () => (this.state ? this.state.biomeIdx : 0),
+    sampleTunnel: (y) => this.sampleTunnelAtY(y),
+    addScore: (points, x, y, color) => this.addRunScore(points, x, y, color),
+    addEnergy: (amount) => {
+      if (this.state) this.state.energy = Math.min(CONFIG.MAX_ENERGY, this.state.energy + amount);
+    },
+    heal: () => {
+      if (!this.state) return false;
+      const max = this.getRunMaxLives();
+      if (this.state.lives >= max) return false;
+      this.state.lives++;
+      this.publishSnapshot(true);
+      return true;
+    },
+    clearHazards: () => {
+      if (!this.state) return;
+      this.state.hazards.length = 0;
+      this.state.projectiles.length = 0;
+    },
+    skipDepth: (meters) => {
+      if (this.state) this.state.depthMeters += meters;
+    },
+    burst: (x, y, rgb, count) => this.spawnBurst(x, y, rgb, count),
+    text: (x, y, label, color) => this.pools?.texts.spawn(x, y, label, color),
+    sound: (kind) => this.playExtrasSound(kind),
+    hurt: (nx, ny) => this.hurtPlayer(nx, ny),
+    fillAbility: () => {
+      if (this.state) this.state.abilityCharge = 1;
+    },
+    meta: () => this.metaStore,
+    emit: (event) => this.onExtrasEvent(event)
+  });
 
   constructor(options: GameEngineOptions = {}) {
     this.nowFn = options.now ?? (() => Date.now());
@@ -578,7 +632,14 @@ export class GameEngine {
       logicalW: this.viewW,
       logicalH: this.viewH,
       flowVeil: 0,
-      flowDir: 'down'
+      flowDir: 'down',
+      entrances: this.extras.entrances,
+      extraObjects: this.extras.objects,
+      islands: this.extras.islands,
+      secretTint: null,
+      secretStrength: 0,
+      bubbles: 0,
+      ghost: false
     };
 
     this.initialized = true;
@@ -1047,8 +1108,18 @@ export class GameEngine {
       return;
     }
 
+    // Roguelite draft: the world freezes until one of the three perks is chosen
+    if (this.extras.hasOffers()) {
+      this.pools.particles.update(dt, 0);
+      this.pools.texts.update(dt);
+      this.publishSnapshot(false);
+      return;
+    }
+
     state.runTime += dt;
     state.timeSincePulse += dt;
+    const mods = this.extras.mods;
+    const hdt = dt * mods.timeScale;
     if (state.invulnTimer > 0) state.invulnTimer = Math.max(0, state.invulnTimer - dt);
 
     // 3-second in-game tutorial fade
@@ -1071,7 +1142,7 @@ export class GameEngine {
     }
 
     // Energy regeneration & ghost bar smoothing
-    state.energy = AmphiberCore.regenerateEnergy(state.energy, dt, this.stationData.upgrades);
+    state.energy = AmphiberCore.regenerateEnergy(state.energy, dt * mods.regenMult, this.stationData.upgrades);
     if (state.energyGhost > state.energy) {
       state.energyGhost = Math.max(state.energy, state.energyGhost - 28 * dt);
     } else {
@@ -1079,7 +1150,7 @@ export class GameEngine {
     }
 
     // Handle charge timer (pointer hold or spacebar hold)
-    this.inputController.step(dt, state.energy);
+    this.inputController.step(dt * mods.chargeSpeedMult, state.energy);
 
     // Scroll speed & depth progression
     const diff = AmphiberCore.getDifficulty(state.depthMeters);
@@ -1220,7 +1291,7 @@ export class GameEngine {
         currentForceY,
         viewW: this.viewW,
         viewH: this.viewH,
-        accelMult: evo.speedMult
+        accelMult: evo.speedMult * mods.moveMult
       },
       dt
     );
@@ -1290,7 +1361,12 @@ export class GameEngine {
       tunnelAtPlayer.rightX,
       CONFIG.PLAYER_RADIUS
     );
-    if (wallHit.hit) {
+    if (wallHit.hit && this.extras.tryEnterThroughWall(state.player.x, state.player.y)) {
+      // An open breach in a false wall: swim into the secret zone instead of crashing
+      state.player.x = wallHit.clampedX;
+      state.player.vx *= -0.2;
+      this.publishSnapshot(true);
+    } else if (wallHit.hit) {
       state.player.x = wallHit.clampedX;
       for (let i = 0; i < state.slices.length; i++) {
         if (Math.abs(state.slices[i].y - state.player.y) < 110) {
@@ -1322,24 +1398,32 @@ export class GameEngine {
       p.phase += dt * 3.1;
       if (p.reveal > 0) p.reveal = Math.max(0, p.reveal - dt * 0.34);
 
-      const dist = Math.hypot(p.x - state.player.x, p.y - state.player.y);
+      let dist = Math.hypot(p.x - state.player.x, p.y - state.player.y);
+      if (mods.magnetRadius > 0 && dist < mods.magnetRadius && dist > 1) {
+        const pull = Math.min(dist, 300 * dt);
+        p.x += ((state.player.x - p.x) / dist) * pull;
+        p.y += ((state.player.y - p.y) / dist) * pull;
+        dist = Math.hypot(p.x - state.player.x, p.y - state.player.y);
+      }
       if (!p.collected && dist < CONFIG.PLAYER_RADIUS + 18) {
         p.collected = true;
         state.planktonCount++;
         const reward = AmphiberCore.computePlanktonReward(
           state.energy,
-          state.timeSincePulse,
+          state.timeSincePulse / mods.stealthWindowMult,
           state.stealthStreak,
           this.stationData.upgrades
         );
-        state.energy = reward.nextEnergy;
+        const gainedEnergy = Math.max(0, reward.nextEnergy - state.energy);
+        state.energy = Math.min(CONFIG.MAX_ENERGY, state.energy + gainedEnergy * mods.planktonEnergyMult);
         state.stealthStreak = reward.nextStreak;
-        state.bonusPoints += reward.points;
+        const points = Math.round(reward.points * mods.planktonPointsMult * mods.scoreMult);
+        state.bonusPoints += points;
         this.stationData.bank = this.saveManager.addPlankton(reward.points);
 
         const label = reward.isStealth
-          ? `+${reward.points} STEALTH ×${reward.nextStreak}`
-          : `+${reward.points}`;
+          ? `+${points} STEALTH ×${reward.nextStreak}`
+          : `+${points}`;
         this.pools.texts.spawn(p.x, p.y - 10, label, reward.isStealth ? '#ffd970' : '#5effc2');
 
         for (let k = 0; k < 10; k++) {
@@ -1364,16 +1448,19 @@ export class GameEngine {
       }
     }
 
+    // Secrets, forks, capsules and timed bonuses
+    this.extras.step(dt, scrollDy, mods.ghost);
+
     // Update Sound-Reactive Hazards
     for (let i = state.hazards.length - 1; i >= 0; i--) {
       const h = state.hazards[i];
       h.y -= scrollDy;
-      h.phase += dt * 2.6;
-      if (h.reveal > 0) h.reveal = Math.max(0, h.reveal - dt / (h.revealDur || 2.8));
+      h.phase += hdt * 2.6;
+      if (h.reveal > 0) h.reveal = Math.max(0, h.reveal - hdt / (h.revealDur || 2.8));
 
       // Stunned creatures (Prism Echo) drift harmlessly until they recover
       if (h.stun !== undefined && h.stun > 0) {
-        h.stun = Math.max(0, h.stun - dt);
+        h.stun = Math.max(0, h.stun - hdt);
         if (isCreature(h)) {
           h.homeY -= scrollDy;
           h.targetY -= scrollDy;
@@ -1387,28 +1474,28 @@ export class GameEngine {
       if (h.type === 'jellyfish') {
         h.targetY -= scrollDy;
         if (h.telegraph > 0) {
-          h.telegraph -= dt;
+          h.telegraph -= hdt;
         } else if (h.alert > 0) {
-          h.alert = Math.max(0, h.alert - dt * 0.24);
+          h.alert = Math.max(0, h.alert - hdt * 0.24);
           const dx = h.targetX - h.x;
           const dy = h.targetY - h.y;
           const d = Math.hypot(dx, dy);
           if (d > 10) {
             const pulseThrust = 0.65 + 0.55 * Math.max(0, Math.sin(h.phase * 2.2));
             const spd = (88 + diff.narrowFactor * 42) * h.agitation * pulseThrust;
-            h.vx = AmphiberCore.lerp(h.vx, (dx / d) * spd, 1 - Math.exp(-3.5 * dt));
-            h.vy = AmphiberCore.lerp(h.vy, (dy / d) * spd, 1 - Math.exp(-3.5 * dt));
+            h.vx = AmphiberCore.lerp(h.vx, (dx / d) * spd, 1 - Math.exp(-3.5 * hdt));
+            h.vy = AmphiberCore.lerp(h.vy, (dy / d) * spd, 1 - Math.exp(-3.5 * hdt));
           }
         } else {
-          h.vx = AmphiberCore.lerp(h.vx, Math.sin(h.phase * 0.7) * 18, 1 - Math.exp(-2 * dt));
-          h.vy = AmphiberCore.lerp(h.vy, Math.cos(h.phase * 0.5) * 12, 1 - Math.exp(-2 * dt));
+          h.vx = AmphiberCore.lerp(h.vx, Math.sin(h.phase * 0.7) * 18, 1 - Math.exp(-2 * hdt));
+          h.vy = AmphiberCore.lerp(h.vy, Math.cos(h.phase * 0.5) * 12, 1 - Math.exp(-2 * hdt));
         }
-        h.x += h.vx * dt;
-        h.y += h.vy * dt;
+        h.x += h.vx * hdt;
+        h.y += h.vy * hdt;
       } else if (h.type === 'sleeper') {
         if (h.awake) {
           if (h.telegraph > 0) {
-            h.telegraph -= dt;
+            h.telegraph -= hdt;
             h.reveal = Math.max(h.reveal, 0.9);
             if (h.telegraph <= 0) {
               h.dashing = true;
@@ -1417,20 +1504,20 @@ export class GameEngine {
               h.vy = h.dashVy;
             }
           } else if (h.dashing) {
-            h.dashTimer -= dt;
-            h.x += h.vx * dt;
-            h.y += h.vy * dt;
+            h.dashTimer -= hdt;
+            h.x += h.vx * hdt;
+            h.y += h.vy * hdt;
             h.reveal = Math.max(h.reveal, 0.75);
             if (h.dashTimer <= 0) {
-              h.vx *= Math.exp(-4 * dt);
-              h.vy *= Math.exp(-4 * dt);
+              h.vx *= Math.exp(-4 * hdt);
+              h.vy *= Math.exp(-4 * hdt);
             }
           }
         }
       } else if (h.type === 'coral') {
-        if (h.cooldown > 0) h.cooldown = Math.max(0, h.cooldown - dt);
+        if (h.cooldown > 0) h.cooldown = Math.max(0, h.cooldown - hdt);
         if (h.triggered) {
-          h.telegraph -= dt;
+          h.telegraph -= hdt;
           h.reveal = 1;
           if (h.telegraph <= 0) {
             h.triggered = false;
@@ -1465,7 +1552,7 @@ export class GameEngine {
       if (isCreature(h)) {
         h.homeY -= scrollDy;
         h.targetY -= scrollDy;
-        this.creatureCtx.dt = dt;
+        this.creatureCtx.dt = hdt;
         this.creatureCtx.playerX = state.player.x;
         this.creatureCtx.playerY = state.player.y;
         this.creatureCtx.narrow = diff.narrowFactor;
@@ -1475,7 +1562,9 @@ export class GameEngine {
       // Collision with Player
       const distToPlayer = Math.hypot(h.x - state.player.x, h.y - state.player.y);
       const playerR = EVOLUTIONS[state.evolution].radius;
-      const collides = isCreature(h)
+      const collides = mods.ghost
+        ? false
+        : isCreature(h)
         ? isCreatureHarmful(h) && creatureCollides(h, state.player.x, state.player.y, playerR)
         : distToPlayer < playerR + h.radius - 3;
       if (collides) {
@@ -1493,10 +1582,10 @@ export class GameEngine {
     // Shockwave projectiles (pistol shrimp, sentinels, bosses)
     for (let i = state.projectiles.length - 1; i >= 0; i--) {
       const pr = state.projectiles[i];
-      pr.x += pr.vx * dt;
-      pr.y += pr.vy * dt - scrollDy;
-      pr.life -= dt;
-      if (Math.hypot(pr.x - state.player.x, pr.y - state.player.y) < pr.radius + EVOLUTIONS[state.evolution].radius) {
+      pr.x += pr.vx * hdt;
+      pr.y += pr.vy * hdt - scrollDy;
+      pr.life -= hdt;
+      if (!mods.ghost && Math.hypot(pr.x - state.player.x, pr.y - state.player.y) < pr.radius + EVOLUTIONS[state.evolution].radius) {
         this.hurtPlayer(Math.sign(pr.vx) || 0, Math.sign(pr.vy) || 0);
         pr.life = 0;
       }
@@ -1507,12 +1596,19 @@ export class GameEngine {
     for (let i = state.inks.length - 1; i >= 0; i--) {
       const ink = state.inks[i];
       ink.y -= scrollDy;
-      ink.life -= dt;
-      ink.r += dt * 18;
+      ink.life -= hdt;
+      ink.r += hdt * 18;
       if (ink.life <= 0 || ink.y < -ink.r) state.inks.splice(i, 1);
     }
 
     state.danger = this.computeDanger();
+
+    if (this.echoTimer > 0) {
+      this.echoTimer -= dt;
+      if (this.echoTimer <= 0) {
+        this.spawnPulseWave(state.player.x, state.player.y, this.echoRadius, 230, 2.2, false, false, [180, 160, 255]);
+      }
+    }
 
     // Update Active Sonar Pulses
     this.pools.pulses.update(dt, scrollDy * 0.55, this.boundApplyPulseToWorld);
@@ -1544,11 +1640,11 @@ export class GameEngine {
 
   /** Extension hooks for modes / bonuses. */
   protected getScrollMult(): number {
-    return 1;
+    return this.extras.getScrollMult();
   }
 
   protected getHazardDensityMult(): number {
-    return 1;
+    return this.extras.getDensityMult();
   }
 
   protected getBiomeOverride(): number | undefined {
@@ -1562,9 +1658,10 @@ export class GameEngine {
   protected getSliceGapBoost(): number {
     const state = this.state;
     if (!state) return 0;
-    if (state.flow.phase !== 'stable') return 0.22;
-    if (state.flow.dir === 'vortex') return 0.5;
-    return 0;
+    const extra = this.extras.getGapBoost();
+    if (state.flow.phase !== 'stable') return 0.22 + extra;
+    if (state.flow.dir === 'vortex') return 0.5 + extra;
+    return extra;
   }
 
   private stepFlow(dt: number): void {
@@ -1672,7 +1769,9 @@ export class GameEngine {
   }
 
   /** Hook used by the secrets system (M4) to place a hidden entrance after a shift. */
-  protected onSecretOpportunity(): void {}
+  protected onSecretOpportunity(): void {
+    this.extras.queueEntrance();
+  }
 
   /**
    * Rebuilds the world in the new logical frame. The camera angle is identical before and
@@ -1863,7 +1962,7 @@ export class GameEngine {
 
   /** Extension hook for run-scoped extra lives (roguelite perks). */
   protected getExtraLives(): number {
-    return 0;
+    return this.extras.mods.extraLives;
   }
 
   protected vibrate(pattern: HapticPattern, minGapMs = 90): void {
@@ -1962,7 +2061,55 @@ export class GameEngine {
 
   /** Extension hook for ability recharge speed (perks / bonuses). */
   protected getAbilityRechargeMult(): number {
-    return 1;
+    return this.extras.mods.abilityRechargeMult;
+  }
+
+  /* =====================================================================
+     RUN EXTRAS (Phases 4–5)
+     ===================================================================== */
+
+  /** Chooses one of the three offered perks; resumes the dive. */
+  choosePerk(id: BonusId): boolean {
+    const ok = this.extras.choosePerk(id);
+    if (ok) this.publishSnapshot(true);
+    return ok;
+  }
+
+  /** Test / debug helper: forces a perk draft now. */
+  requestPerkChoice(): void {
+    this.extras.requestPerkChoice();
+    this.publishSnapshot(true);
+  }
+
+  private addRunScore(points: number, x: number, y: number, color: string): void {
+    if (!this.state) return;
+    const pts = Math.round(points * this.extras.mods.scoreMult);
+    this.state.bonusPoints += pts;
+    this.pools?.texts.spawn(x, y - 10, `+${pts}`, color);
+  }
+
+  private spawnBurst(x: number, y: number, rgb: readonly [number, number, number], count: number): void {
+    if (!this.pools) return;
+    for (let k = 0; k < count; k++) {
+      const ang = this.randomFn() * Math.PI * 2;
+      const spd = 40 + this.randomFn() * 110;
+      this.pools.particles.spawn(x, y, Math.cos(ang) * spd, Math.sin(ang) * spd, 2.2, 0.55, rgb, 0.93);
+    }
+  }
+
+  private playExtrasSound(kind: ExtrasSound): void {
+    const audio = this.audio;
+    if (!audio) return;
+    if (kind === 'bonus') audio.playBonus();
+    else if (kind === 'secret') audio.playSecret();
+    else if (kind === 'choice') audio.playChoice();
+    else audio.playWarning(0, 0.6);
+  }
+
+  private onExtrasEvent(event: ExtrasEvent): void {
+    if (event.type === 'secretFound' || event.type === 'perkOffer') this.vibrate('light', 0);
+    this.emitEvent(event);
+    this.publishSnapshot(true);
   }
 
   /**
@@ -2035,6 +2182,10 @@ export class GameEngine {
     cache.logicalH = this.viewH;
     cache.flowVeil = this.state.flow.veil;
     cache.flowDir = this.state.flow.dir;
+    cache.secretTint = this.extras.getSecretTint();
+    cache.secretStrength = this.extras.getSecretStrength();
+    cache.bubbles = this.extras.bubbles;
+    cache.ghost = this.extras.mods.ghost;
     return cache;
   }
 
@@ -2100,7 +2251,8 @@ export class GameEngine {
         phase: this.state.flow.phase,
         next: this.state.flow.next,
         event: this.state.flow.event
-      }
+      },
+      run: this.extras.getSnapshot()
     };
   }
 
@@ -2272,6 +2424,8 @@ export class GameEngine {
     this.state.abilityFlash = 0;
     this.state.steerTargetActive = false;
     this.state.camAngle = 0;
+    this.extras.reset();
+    this.echoTimer = 0;
 
     this.state.player.x = this.viewW * 0.5;
     this.state.player.y = this.viewH * 0.34;
@@ -2349,6 +2503,10 @@ export class GameEngine {
       },
       this.state.worldRng
     );
+    const last = this.state.slices[this.state.slices.length - 1];
+    if (last) {
+      this.extras.onSliceAppended(last, allowSpawns && this.state.flow.phase === 'stable', projectedDepth);
+    }
     this.state.nextSliceY += CONFIG.SLICE_HEIGHT;
   }
 
@@ -2397,8 +2555,14 @@ export class GameEngine {
       return;
     }
 
-    this.state.energy = Math.max(0, this.state.energy - params.cost);
+    const xm = this.extras.mods;
+    this.state.energy = Math.max(0, this.state.energy - params.cost * xm.sonarCostMult);
     this.state.timeSincePulse = 0;
+    this.extras.onPlayerPulse();
+    if (xm.doublePulse) {
+      this.echoTimer = 0.32;
+      this.echoRadius = params.maxRadius * xm.sonarRadiusMult * 0.8;
+    }
     this.state.stealthStreak = 1;
 
     this.state.player.squashX = params.isCharged ? 1.32 : 1.18;
@@ -2410,9 +2574,9 @@ export class GameEngine {
     this.spawnPulseWave(
       this.state.player.x,
       this.state.player.y,
-      params.maxRadius,
+      params.maxRadius * xm.sonarRadiusMult,
       params.speed,
-      params.revealDuration,
+      params.revealDuration * xm.revealMult,
       params.isCharged,
       false,
       rgb
@@ -2457,6 +2621,16 @@ export class GameEngine {
     const state = this.state;
     const rMin = Math.max(0, wave.prevRadius - 22);
     const rMax = wave.radius + 14;
+    if (!wave.isCoral) {
+      this.extras.onPulseWave(wave.x, wave.y, rMin, rMax, wave.isCharged);
+      if (this.extras.mods.stunPulses && state.mode === 'playing') {
+        for (let i = 0; i < state.hazards.length; i++) {
+          const h = state.hazards[i];
+          const d = Math.hypot(h.x - wave.x, h.y - wave.y);
+          if (d >= rMin && d <= rMax) h.stun = Math.max(h.stun ?? 0, 1.1);
+        }
+      }
+    }
 
     // 1. Illuminate tunnel rock slices
     for (let i = 0; i < state.slices.length; i++) {
@@ -2556,6 +2730,14 @@ export class GameEngine {
       return;
     }
 
+    if (this.state.invulnTimer <= 0 && this.extras.consumeBubble()) {
+      this.state.invulnTimer = 0.8;
+      this.state.player.vx = knockX * 200;
+      this.state.player.vy = knockY * 140;
+      this.publishSnapshot(true);
+      return;
+    }
+
     const res = AmphiberCore.applyDamage({
       invulnTimer: this.state.invulnTimer,
       lives: this.state.lives
@@ -2563,8 +2745,9 @@ export class GameEngine {
     if (!res.tookDamage) return;
 
     const mods = AmphiberCore.getUpgradeModifiers(this.stationData.upgrades);
+    this.extras.onPlayerHurt();
     this.state.lives = res.lives;
-    this.state.invulnTimer = mods.invulnDuration;
+    this.state.invulnTimer = mods.invulnDuration + this.extras.mods.invulnBonus;
     this.state.hitstopTimer = CONFIG.HITSTOP_DURATION;
     this.state.trauma = 1.0;
     this.state.player.hitFlash = 0.22;

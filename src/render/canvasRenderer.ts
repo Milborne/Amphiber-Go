@@ -22,6 +22,15 @@ import {
   type MutableHazardRenderContext
 } from './art/hazardArt';
 import { drawCreature, drawLurkingEyes } from './art/creatureArt';
+import {
+  drawBubbleShield,
+  drawExtraObject,
+  drawForkIsland,
+  drawSecretEntrance,
+  type RenderExtraObject,
+  type RenderForkIsland,
+  type RenderSecretEntrance
+} from './art/extrasArt';
 import { isCreature } from '../game/core/worldGen';
 
 export interface MarineSnowParticle {
@@ -123,6 +132,14 @@ export interface CanvasRenderFrameState {
   readonly logicalH?: number;
   /** 0..1 current-veil intensity during a flow transition. */
   readonly flowVeil?: number;
+  /** Phase 4–5 run extras. */
+  readonly entrances?: readonly Readonly<RenderSecretEntrance>[];
+  readonly extraObjects?: readonly Readonly<RenderExtraObject>[];
+  readonly islands?: readonly Readonly<RenderForkIsland>[];
+  readonly secretTint?: readonly [number, number, number] | null;
+  readonly secretStrength?: number;
+  readonly bubbles?: number;
+  readonly ghost?: boolean;
 }
 
 export interface RenderProjectile {
@@ -334,6 +351,7 @@ export class CanvasRenderer {
       this.renderInk(ctx, frame);
       this.renderSafeGapBeacon(ctx, frame);
       this.renderPlankton(ctx, frame);
+      this.renderExtras(ctx, frame);
     }
 
     // Sonar Waves illuminate the corridor behind creatures so rings never slice across hazard or player silhouettes
@@ -350,12 +368,26 @@ export class CanvasRenderer {
     // Player Bioluminescent Creature
     if (!frame.pendingGameOver || frame.defeatTimer > 0.25) {
       this.renderAbilityAura(ctx, frame);
+      if (frame.ghost) ctx.globalAlpha = 0.55;
       this.renderPlayer(ctx, frame);
+      ctx.globalAlpha = 1;
+      if ((frame.bubbles ?? 0) > 0) drawBubbleShield(ctx, frame.player.x, frame.player.y, frame.bubbles ?? 0, frame.time);
     }
 
     // Floating Stealth / Pickup Texts
     this.renderFloatingTexts(ctx, frame);
     ctx.restore();
+
+    // Secret zone tint (screen space)
+    const tint = frame.secretTint;
+    const ts = frame.secretStrength ?? 0;
+    if (tint && ts > 0.01) {
+      const g = ctx.createRadialGradient(viewW * 0.5, viewH * 0.5, Math.min(viewW, viewH) * 0.2, viewW * 0.5, viewH * 0.5, Math.max(viewW, viewH) * 0.75);
+      g.addColorStop(0, rgbStr(tint, 0.04 * ts));
+      g.addColorStop(1, rgbStr(tint, 0.26 * ts));
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, viewW, viewH);
+    }
 
     // Current veil during multidirectional flow transitions (screen space)
     const veil = frame.flowVeil ?? 0;
@@ -379,6 +411,15 @@ export class CanvasRenderer {
     }
 
     ctx.restore();
+  }
+
+  private renderExtras(ctx: CanvasRenderingContext2D, frame: CanvasRenderFrameState): void {
+    const islands = frame.islands;
+    if (islands) for (let i = 0; i < islands.length; i++) drawForkIsland(ctx, islands[i], frame.palette.wall, frame.time);
+    const ents = frame.entrances;
+    if (ents) for (let i = 0; i < ents.length; i++) drawSecretEntrance(ctx, ents[i], frame.time);
+    const objs = frame.extraObjects;
+    if (objs) for (let i = 0; i < objs.length; i++) drawExtraObject(ctx, objs[i], frame.time);
   }
 
   private renderFlowVeil(
