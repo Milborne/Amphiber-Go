@@ -466,7 +466,7 @@ test('RENDERER & ENGINE INTEGRATION: cached render state stays zero-alloc-ref an
   const hazardCtx = (renderer as unknown as { hazardRenderCtx?: { palette?: unknown } }).hazardRenderCtx;
   assert.equal(hazardCtx?.palette, undefined, 'hazardRenderCtx must release palette reference after render()');
 
-  // Also test full CanvasRenderFrameState with all 4 biomes & zero-allocation stability
+  // Also test full CanvasRenderFrameState with all 6 biomes & zero-allocation stability
   const pools = createEntityPools();
   const [j, s, c] = makeSampleHazards();
   for (const biome of BIOMES) {
@@ -584,7 +584,7 @@ test('HAZARD VISIBILITY (ECHO REVELATION): elevates full-body visibility on sona
   assert.ok(outCtx.echoStrength > 0.45, 'Decaying Echo should still preserve elevated echoStrength');
   assert.equal(outCtx.sonarHit, 0);
 
-  // Rendering all 3 hazards during Echo contact across all 4 biomes succeeds with balanced context & zero mutation
+  // Rendering all 3 hazards during Echo contact across all 6 biomes succeeds with balanced context & zero mutation
   for (const biome of BIOMES) {
     outCtx.palette = {
       bgTop: biome.bgTop,

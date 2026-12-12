@@ -9,7 +9,7 @@ export interface PauseModalProps {
 }
 
 export const PauseModal = memo(function PauseModal({
-  biomeName = 'Turquoise Reef',
+  biomeName = 'Arrecife Turquesa',
   depth = 0,
   onResume,
   onRestart,
@@ -43,7 +43,7 @@ export const PauseModal = memo(function PauseModal({
         aria-labelledby="pause-heading"
       >
         <h2 className="modal-title" id="pause-heading">
-          Paused
+          En pausa
         </h2>
         <p className="modal-subtitle" id="pause-biome-label">
           {biomeName} · {depth} m
@@ -55,17 +55,17 @@ export const PauseModal = memo(function PauseModal({
             id="btn-resume"
             onClick={handleResume}
           >
-            Resume Dive
+            Continuar
           </button>
           <div className="modal-actions-row">
             <button
               type="button"
               className="cta-secondary"
               id="btn-pause-restart"
-              title="Restart (R)"
+              title="Reiniciar (R)"
               onClick={handleRestart}
             >
-              Restart (R)
+              Reiniciar (R)
             </button>
             <button
               type="button"
@@ -73,7 +73,7 @@ export const PauseModal = memo(function PauseModal({
               id="btn-pause-title"
               onClick={handleTitle}
             >
-              Main Menu
+              Menú principal
             </button>
           </div>
         </div>

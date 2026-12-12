@@ -1,3 +1,5 @@
+import { Leviathan } from '../core/leviathan';
+import { profile, routeSeed, goalReached, saveProfile, settle, hints, coatings } from '../core/campaign';
 import {
   BIOMES,
   CONFIG,
@@ -20,24 +22,10 @@ import {
   type PlanktonEntity,
   type CurrentEntity
 } from '../core/index';
-import {
-  InputController,
-  type GameMode,
-  type InputState
-} from '../input/inputController';
-import {
-  SoundEngine,
-  type SoundEngineOptions
-} from '../../audio/soundEngine';
-import {
-  createEntityPools,
-  type EntityPools,
-  type PulseWaveEntry
-} from '../entities/pools';
-import {
-  SaveManager,
-  type SaveManagerOptions
-} from '../../platform/saveManager';
+import { InputController, type GameMode, type InputState } from '../input/inputController';
+import { SoundEngine, type SoundEngineOptions } from '../../audio/soundEngine';
+import { createEntityPools, type EntityPools, type PulseWaveEntry } from '../entities/pools';
+import { SaveManager, type SaveManagerOptions } from '../../platform/saveManager';
 import type {
   ActiveBiomePalette,
   CanvasRenderFrameState,
@@ -215,11 +203,28 @@ export class GameEngine {
   private shopReturnMode: 'title' | 'gameover' = 'title';
   private lastRunSummary: RunSummarySnapshot | null = null;
 
+  private boss?: Leviathan;
+  private route = 0;
+  private form = 0;
+  private shield = false;
+  private echoDelay = 0;
+  private turbo = 0;
+  private gateY = -1;
+  private gateOpen = false;
+  private nextGate = 0;
   private viewW = 1280;
   private viewH = 720;
 
   // Pre-allocated mutable wrapper returned as read-only CanvasRenderFrameState (zero per-frame GC).
   private renderFrameCache: {
+    boss?: Leviathan;
+    form?: number;
+    tint?: string;
+    zone?: number;
+    gateY?: number;
+    gateOpen?: boolean;
+    phase?: number;
+    shield?: boolean;
     mode: GameMode;
     time: number;
     trauma: number;
@@ -458,11 +463,7 @@ export class GameEngine {
       this.state.player.y = this.viewH * 0.2;
     } else {
       this.state.player.x = AmphiberCore.clamp(this.state.player.x, 24, this.viewW - 24);
-      this.state.player.y = AmphiberCore.clamp(
-        this.state.player.y,
-        this.viewH * 0.14,
-        this.viewH * 0.8
-      );
+      this.state.player.y = AmphiberCore.clamp(this.state.player.y, this.viewH * 0.14, this.viewH * 0.8);
       for (let i = 0; i < this.state.slices.length; i++) {
         const s = this.state.slices[i];
         const half = Math.min(s.gapWidth * 0.5, this.viewW * 0.36);
@@ -509,7 +510,14 @@ export class GameEngine {
    * Starts a fresh dive with either an explicit deterministic seed or a generated run seed.
    */
   startDive(fromUserGesture = true, customSeed: number | null = null): void {
-    if (!this.initialized || this.disposed || !this.state || !this.stationData || !this.saveManager || !this.audio) {
+    if (
+      !this.initialized ||
+      this.disposed ||
+      !this.state ||
+      !this.stationData ||
+      !this.saveManager ||
+      !this.audio
+    ) {
       return;
     }
 
@@ -518,7 +526,16 @@ export class GameEngine {
       this.ensureAudioUnlocked();
     }
     this.clearInputs();
-    this.resetWorld(customSeed);
+    this.boss = undefined;
+    this.route = profile.route;
+    this.form = profile.form;
+    this.shield = this.form === 1;
+    this.echoDelay = this.turbo = 0;
+    this.gateY = -1;
+    this.gateOpen = false;
+    profile.discovered |= 1;
+    saveProfile();
+    this.resetWorld(customSeed ?? routeSeed(this.route));
 
     const mods = AmphiberCore.getUpgradeModifiers(this.stationData.upgrades);
     this.setMode('playing');
@@ -608,6 +625,7 @@ export class GameEngine {
       return;
     }
     this.saveManager.flush();
+    this.boss = undefined;
     this.clearInputs();
 
     // Clear all transient world entities and pooled effects so no stale entities linger on title
@@ -661,7 +679,15 @@ export class GameEngine {
    * Guarded to run only while in active `'playing'` mode so `runComplete` never fires twice.
    */
   endRun(): void {
-    if (!this.initialized || this.disposed || !this.state || !this.bestRecord || !this.stationData || !this.saveManager || !this.audio) {
+    if (
+      !this.initialized ||
+      this.disposed ||
+      !this.state ||
+      !this.bestRecord ||
+      !this.stationData ||
+      !this.saveManager ||
+      !this.audio
+    ) {
       return;
     }
     if (this.state.mode !== 'playing') {
@@ -674,14 +700,32 @@ export class GameEngine {
 
     const finalDepth = Math.round(this.state.depthMeters);
     const finalScore = finalDepth + this.state.bonusPoints;
-    const runResult = this.saveManager.recordRunResult(finalDepth, finalScore);
-    const isNewBest = runResult.isNewBestDepth && finalDepth > 0;
-
-    this.bestRecord.depth = runResult.profile.progress.bestDepth;
-    this.bestRecord.score = runResult.profile.progress.bestScore;
+    const won =
+      this.route === 1
+        ? this.boss?.health === 0
+        : goalReached(this.route, this.state.depthMeters, this.state.runTime, this.state.planktonCount);
+    const reward = settle(
+      profile,
+      this.route,
+      this.state.runSeed,
+      finalDepth,
+      finalScore,
+      this.state.planktonCount,
+      won
+    );
+    if (reward.points > 0) this.stationData.bank = this.saveManager.addPlankton(reward.points);
+    saveProfile();
+    let isNewBest = false;
+    if (this.route === 0) {
+      const result = this.saveManager.recordRunResult(finalDepth, finalScore);
+      isNewBest = result.isNewBestDepth && finalDepth > 0;
+      this.bestRecord.depth = result.profile.progress.bestDepth;
+      this.bestRecord.score = result.profile.progress.bestScore;
+    }
 
     const biome = BIOMES[this.state.biomeIdx];
     this.lastRunSummary = {
+      reward,
       depth: finalDepth,
       score: finalScore,
       bestDepth: this.bestRecord.depth,
@@ -689,7 +733,7 @@ export class GameEngine {
       planktonCount: this.state.planktonCount,
       bonusPoints: this.state.bonusPoints,
       biomeId: biome.id,
-      biomeName: biome.name
+      biomeName: this.boss ? 'Corazón Abisal' : biome.name
     };
 
     this.state.tutorialTimer = 0;
@@ -762,7 +806,18 @@ export class GameEngine {
    * Advances simulation by `rawDt` seconds (clamped via `AmphiberCore.clampDt`).
    */
   update(rawDt: number): void {
-    if (!this.initialized || this.disposed || !this.state || !this.stationData || !this.activePalette || !this.pools || !this.inputController || !this.input || !this.audio || !this.saveManager) {
+    if (
+      !this.initialized ||
+      this.disposed ||
+      !this.state ||
+      !this.stationData ||
+      !this.activePalette ||
+      !this.pools ||
+      !this.inputController ||
+      !this.input ||
+      !this.audio ||
+      !this.saveManager
+    ) {
       return;
     }
 
@@ -778,9 +833,7 @@ export class GameEngine {
     // Always animate marine snow softly in title & playing
     if (state.mode === 'title' || state.mode === 'playing') {
       const snowScroll =
-        state.mode === 'playing'
-          ? AmphiberCore.getDifficulty(state.depthMeters).scrollSpeed * 0.28
-          : 24;
+        state.mode === 'playing' ? AmphiberCore.getDifficulty(state.depthMeters).scrollSpeed * 0.28 : 24;
       for (let i = 0; i < this.snowParticles.length; i++) {
         const s = this.snowParticles[i];
         s.y -= (s.speed + snowScroll) * dt;
@@ -849,6 +902,19 @@ export class GameEngine {
     }
 
     state.runTime += dt;
+    this.turbo = Math.max(0, this.turbo - dt);
+    if (this.echoDelay > 0 && (this.echoDelay -= dt) <= 0) {
+      this.spawnPulseWave(
+        state.player.x,
+        state.player.y,
+        Math.max(310, Math.min(this.viewW, this.viewH) * 0.65),
+        420,
+        5,
+        true,
+        false,
+        [118, 214, 255]
+      );
+    }
     state.timeSincePulse += dt;
     if (state.invulnTimer > 0) state.invulnTimer = Math.max(0, state.invulnTimer - dt);
 
@@ -872,7 +938,11 @@ export class GameEngine {
     }
 
     // Energy regeneration & ghost bar smoothing
-    state.energy = AmphiberCore.regenerateEnergy(state.energy, dt, this.stationData.upgrades);
+    state.energy = AmphiberCore.regenerateEnergy(
+      state.energy,
+      this.route === 4 ? dt * 0.5 : dt,
+      this.stationData.upgrades
+    );
     if (state.energyGhost > state.energy) {
       state.energyGhost = Math.max(state.energy, state.energyGhost - 28 * dt);
     } else {
@@ -884,18 +954,53 @@ export class GameEngine {
 
     // Scroll speed & depth progression
     const diff = AmphiberCore.getDifficulty(state.depthMeters);
-    const scrollDy = diff.scrollSpeed * dt;
+    const pace = this.route === 1 ? 0.44 : this.route === 3 ? 0.55 : 1;
+    const scrollDy = this.boss ? 0 : diff.scrollSpeed * dt * pace * (this.turbo > 0 ? 1.55 : 1);
     state.depthMeters += scrollDy / CONFIG.PIXELS_PER_METER;
 
     // Check biome transition every 500m
-    const currentBiomeIdx = AmphiberCore.getBiomeIndex(state.depthMeters);
+    if (
+      this.route === 1 &&
+      goalReached(this.route, state.depthMeters, state.runTime, state.planktonCount)
+    ) {
+      if (!this.boss) {
+        state.depthMeters = 3000;
+        this.boss = new Leviathan();
+        state.hazards.length = state.currents.length = state.plankton.length = 0;
+        this.gateY = -1;
+        state.energy = 100;
+        state.biomeToastName = 'Corazón Abisal';
+        state.biomeToastDepthLabel = '3000 m';
+        state.biomeToastTimer = 1.5;
+      }
+      if (this.boss.health === 0) {
+        this.endRun();
+        return;
+      }
+      if (this.boss.advance(dt, state.player.x)) this.hurtPlayer(0, -1);
+      state.energy = Math.min(100, state.energy + dt * 7);
+    } else if (goalReached(this.route, state.depthMeters, state.runTime, state.planktonCount)) {
+      this.endRun();
+      return;
+    }
+    const currentBiomeIdx = this.boss ? 5 : AmphiberCore.getBiomeIndex(state.depthMeters);
     if (currentBiomeIdx !== state.biomeIdx) {
       state.biomeIdx = currentBiomeIdx;
+      this.shield = this.form === 1;
+      this.gateY = -1;
+      this.nextGate = state.depthMeters + 25;
+      profile.discovered |= 1 << currentBiomeIdx;
+      saveProfile();
+      if (this.route === 1)
+        state.lives = Math.min(
+          state.lives + 1,
+          AmphiberCore.getUpgradeModifiers(this.stationData.upgrades).maxLives
+        );
       const b = BIOMES[currentBiomeIdx];
       this.audio.setAmbientActive(true, currentBiomeIdx);
       const milestone =
         Math.floor(state.depthMeters / CONFIG.BIOME_INTERVAL_METERS) * CONFIG.BIOME_INTERVAL_METERS;
-      state.biomeToastDepthLabel = `${milestone} METERS`;
+      state.biomeToastDepthLabel = `${milestone} m · ${hints[currentBiomeIdx]}`;
       state.biomeToastName = b.name;
       state.biomeToastTimer = 2.8;
 
@@ -957,9 +1062,28 @@ export class GameEngine {
       }
     }
 
+    // Phase follows simulation time, so pausing cannot advance a thermal cycle.
+    if (state.biomeIdx === 0) currentForceX *= 0.45;
+    if (state.biomeIdx === 1) currentForceX += Math.sin(state.runTime * 2) * 150;
+    if (state.biomeIdx === 2 && Math.sin(state.runTime * 2) > 0.55) state.player.vy -= dt * 640;
+    if (state.biomeIdx === 5 && !this.boss) {
+      if (this.gateY < 0 && state.depthMeters >= this.nextGate) {
+        this.gateY = this.viewH + 60;
+        this.gateOpen = false;
+      }
+      if (this.gateY >= 0) {
+        this.gateY -= scrollDy;
+        if (this.gateY <= state.player.y + 10) {
+          if (!this.gateOpen) this.hurtPlayer(0, -1);
+          this.gateY = -1;
+          this.nextGate = state.depthMeters + 65;
+        }
+      }
+    }
     const moved = stepPlayerMovement(
       state.player,
       {
+        acceleration: this.form === 2 ? 1.32 : 1,
         kx,
         ky,
         pointerActive: this.input.pointerActive,
@@ -1019,11 +1143,7 @@ export class GameEngine {
       const samp = this.sampleTunnelAtY(
         AmphiberCore.clamp(state.gapBeacon.y, this.viewH * 0.45, this.viewH - 36)
       );
-      state.gapBeacon.x = AmphiberCore.lerp(
-        state.gapBeacon.x,
-        samp.centerX,
-        1 - Math.exp(-6 * dt)
-      );
+      state.gapBeacon.x = AmphiberCore.lerp(state.gapBeacon.x, samp.centerX, 1 - Math.exp(-6 * dt));
       state.gapBeacon.reveal = Math.max(0, state.gapBeacon.reveal - dt);
     }
 
@@ -1035,7 +1155,7 @@ export class GameEngine {
       tunnelAtPlayer.rightX,
       CONFIG.PLAYER_RADIUS
     );
-    if (wallHit.hit) {
+    if (wallHit.hit && !this.boss) {
       state.player.x = wallHit.clampedX;
       for (let i = 0; i < state.slices.length; i++) {
         if (Math.abs(state.slices[i].y - state.player.y) < 110) {
@@ -1068,9 +1188,21 @@ export class GameEngine {
       if (p.reveal > 0) p.reveal = Math.max(0, p.reveal - dt * 0.34);
 
       const dist = Math.hypot(p.x - state.player.x, p.y - state.player.y);
+      if (this.form === 2 && dist < 85) {
+        p.x += (state.player.x - p.x) * dt * 6;
+        p.y += (state.player.y - p.y) * dt * 6;
+      }
       if (!p.collected && dist < CONFIG.PLAYER_RADIUS + 18) {
         p.collected = true;
         state.planktonCount++;
+        if (
+          this.route === 1 &&
+          state.planktonCount % 5 === 0 &&
+          state.lives < AmphiberCore.getUpgradeModifiers(this.stationData.upgrades).maxLives
+        ) {
+          state.lives++;
+          this.pools.texts.spawn(p.x, p.y - 38, '+1 vida', '#78ffbd');
+        }
         const reward = AmphiberCore.computePlanktonReward(
           state.energy,
           state.timeSincePulse,
@@ -1083,7 +1215,7 @@ export class GameEngine {
         this.stationData.bank = this.saveManager.addPlankton(reward.points);
 
         const label = reward.isStealth
-          ? `+${reward.points} STEALTH ×${reward.nextStreak}`
+          ? `+${reward.points} SIGILO ×${reward.nextStreak}`
           : `+${reward.points}`;
         this.pools.texts.spawn(p.x, p.y - 10, label, reward.isStealth ? '#ffd970' : '#5effc2');
 
@@ -1117,26 +1249,36 @@ export class GameEngine {
       if (h.reveal > 0) h.reveal = Math.max(0, h.reveal - dt / (h.revealDur || 2.8));
 
       if (h.type === 'jellyfish') {
-        h.targetY -= scrollDy;
-        if (h.telegraph > 0) {
-          h.telegraph -= dt;
-        } else if (h.alert > 0) {
-          h.alert = Math.max(0, h.alert - dt * 0.24);
-          const dx = h.targetX - h.x;
-          const dy = h.targetY - h.y;
-          const d = Math.hypot(dx, dy);
-          if (d > 10) {
-            const pulseThrust = 0.65 + 0.55 * Math.max(0, Math.sin(h.phase * 2.2));
-            const spd = (88 + diff.narrowFactor * 42) * h.agitation * pulseThrust;
-            h.vx = AmphiberCore.lerp(h.vx, (dx / d) * spd, 1 - Math.exp(-3.5 * dt));
-            h.vy = AmphiberCore.lerp(h.vy, (dy / d) * spd, 1 - Math.exp(-3.5 * dt));
-          }
+        if (h.species) {
+          h.telegraph = Math.max(0, h.telegraph - dt);
+          h.exposed = Math.max(0, (h.exposed ?? 0) - dt);
+          if (h.telegraph === 0) h.alert = Math.max(0, h.alert - dt);
+          const expanded = h.alert > 0 && h.telegraph === 0;
+          const target = h.species === 'squid' ? 16 : expanded ? (h.species === 'puffer' ? 32 : 27) : 12;
+          h.radius = AmphiberCore.lerp(h.radius, target, 1 - Math.exp(-10 * dt));
+          h.x += Math.sin(h.phase) * dt * (h.species === 'urchin' ? 0 : 16);
         } else {
-          h.vx = AmphiberCore.lerp(h.vx, Math.sin(h.phase * 0.7) * 18, 1 - Math.exp(-2 * dt));
-          h.vy = AmphiberCore.lerp(h.vy, Math.cos(h.phase * 0.5) * 12, 1 - Math.exp(-2 * dt));
+          h.targetY -= scrollDy;
+          if (h.telegraph > 0) {
+            h.telegraph -= dt;
+          } else if (h.alert > 0) {
+            h.alert = Math.max(0, h.alert - dt * 0.24);
+            const dx = h.targetX - h.x;
+            const dy = h.targetY - h.y;
+            const d = Math.hypot(dx, dy);
+            if (d > 10) {
+              const pulseThrust = 0.65 + 0.55 * Math.max(0, Math.sin(h.phase * 2.2));
+              const spd = (88 + diff.narrowFactor * 42) * h.agitation * pulseThrust;
+              h.vx = AmphiberCore.lerp(h.vx, (dx / d) * spd, 1 - Math.exp(-3.5 * dt));
+              h.vy = AmphiberCore.lerp(h.vy, (dy / d) * spd, 1 - Math.exp(-3.5 * dt));
+            }
+          } else {
+            h.vx = AmphiberCore.lerp(h.vx, Math.sin(h.phase * 0.7) * 18, 1 - Math.exp(-2 * dt));
+            h.vy = AmphiberCore.lerp(h.vy, Math.cos(h.phase * 0.5) * 12, 1 - Math.exp(-2 * dt));
+          }
+          h.x += h.vx * dt;
+          h.y += h.vy * dt;
         }
-        h.x += h.vx * dt;
-        h.y += h.vy * dt;
       } else if (h.type === 'sleeper') {
         if (h.awake) {
           if (h.telegraph > 0) {
@@ -1242,6 +1384,14 @@ export class GameEngine {
     }
     const cache = this.renderFrameCache;
     cache.mode = this.state.mode;
+    cache.boss = this.state.mode === 'playing' || this.state.mode === 'paused' ? this.boss : undefined;
+    cache.form = this.state.mode === 'title' ? profile.form : this.form;
+    cache.tint = coatings[profile.tint];
+    cache.shield = this.shield;
+    cache.zone = this.state.biomeIdx;
+    cache.gateY = this.gateY;
+    cache.gateOpen = this.gateOpen;
+    cache.phase = this.state.runTime;
     cache.time = this.state.time;
     cache.trauma = this.state.trauma;
     cache.lives = this.state.lives;
@@ -1283,6 +1433,8 @@ export class GameEngine {
 
     return {
       mode: this.state.mode,
+      boss: !!this.boss,
+      seconds: Math.floor(this.state.runTime),
       depth: depthInt,
       biomeId: biome.id,
       biomeName: biome.name,
@@ -1492,7 +1644,7 @@ export class GameEngine {
     this.state.gapBeacon.y = this.viewH * 0.72;
     this.state.gapBeacon.reveal = 0;
 
-    // Reset palette immediately to Turquoise Reef
+    // Reset palette immediately to Arrecife Turquesa
     for (let c = 0; c < 3; c++) {
       this.activePalette.bgTop[c] = BIOMES[0].bgTop[c];
       this.activePalette.bgBottom[c] = BIOMES[0].bgBottom[c];
@@ -1573,7 +1725,7 @@ export class GameEngine {
     );
     if (!params) {
       this.audio.playEmptyClick();
-      this.pools.texts.spawn(this.state.player.x, this.state.player.y - 24, 'Low Echo', '#ff7b93');
+      this.pools.texts.spawn(this.state.player.x, this.state.player.y - 24, 'Sin energía', '#ff7b93');
       return;
     }
 
@@ -1584,20 +1736,57 @@ export class GameEngine {
     this.state.player.squashX = params.isCharged ? 1.32 : 1.18;
     this.state.player.squashY = params.isCharged ? 0.74 : 0.85;
 
-    const rgb: readonly [number, number, number] = params.isCharged
-      ? [168, 180, 255]
-      : [72, 240, 255];
+    const rgb: readonly [number, number, number] = params.isCharged ? [168, 180, 255] : [72, 240, 255];
     this.spawnPulseWave(
       this.state.player.x,
       this.state.player.y,
       params.maxRadius,
       params.speed,
-      params.revealDuration,
+      params.revealDuration * (this.form === 0 ? 1.35 : 1),
       params.isCharged,
       false,
       rgb
     );
 
+    const s = this.state;
+    if (this.boss?.pulse(params.isCharged && params.charge > 0)) {
+      this.pools.texts.spawn(s.player.x, s.player.y - 30, '¡Impacto!', '#72fff1');
+    }
+    if (s.biomeIdx === 5 && this.gateY >= 0) this.gateOpen = true;
+    if (s.biomeIdx === 3) this.echoDelay = 0.68;
+    if (s.biomeIdx === 4) {
+      const wall = this.sampleTunnelAtY(s.player.y);
+      this.spawnPulseWave(
+        s.player.x < wall.centerX ? wall.leftX : wall.rightX,
+        s.player.y,
+        params.maxRadius,
+        350,
+        4,
+        false,
+        false,
+        [238, 160, 255]
+      );
+    }
+    if (params.isCharged && params.charge > 0) {
+      if (this.form === 0) this.echoDelay = 0.32;
+      if (this.form === 1) {
+        for (const h of s.hazards) {
+          if (h.type === 'coral') continue;
+          const dx = h.x - s.player.x,
+            dy = h.y - s.player.y;
+          const distance = Math.hypot(dx, dy);
+          if (distance < 150) {
+            h.x += (dx / (distance || 1)) * 90;
+            h.y += (dy / (distance || 1)) * 90;
+          }
+        }
+        s.invulnTimer = Math.max(s.invulnTimer, 0.45);
+      }
+      if (this.form === 2) {
+        this.turbo = 0.75;
+        s.invulnTimer = Math.max(s.invulnTimer, this.turbo);
+      }
+    }
     const burstCount = params.isCharged ? 16 : 8;
     for (let i = 0; i < burstCount; i++) {
       const ang = (i / burstCount) * Math.PI * 2 + this.randomFn() * 0.2;
@@ -1685,6 +1874,15 @@ export class GameEngine {
 
         if (wave.isCoral && h.type === 'coral') continue;
 
+        if (h.type === 'jellyfish' && h.species) {
+          if (h.species === 'squid') {
+            if (wave.isCharged && !wave.isCoral) h.exposed = 4;
+          } else if (h.alert <= 0) {
+            h.alert = h.species === 'puffer' ? 2.1 : 1.15;
+            h.telegraph = 0.5;
+          }
+          continue;
+        }
         const reaction = AmphiberCore.reactHazardToPulse(
           h,
           wave.x,
@@ -1717,6 +1915,13 @@ export class GameEngine {
   private hurtPlayer(knockX: number, knockY: number): void {
     if (!this.state || !this.stationData || !this.pools || !this.audio) return;
 
+    if (this.route === 3 || this.state.invulnTimer > 0) return;
+    if (this.shield) {
+      this.shield = false;
+      this.state.invulnTimer = 1.6;
+      this.pools.texts.spawn(this.state.player.x, this.state.player.y - 25, '¡Protegido!', '#ffc881');
+      return;
+    }
     const res = AmphiberCore.applyDamage({
       invulnTimer: this.state.invulnTimer,
       lives: this.state.lives
@@ -1739,8 +1944,7 @@ export class GameEngine {
     for (let i = 0; i < 24; i++) {
       const ang = this.randomFn() * Math.PI * 2;
       const spd = 70 + this.randomFn() * 190;
-      const rgb: readonly [number, number, number] =
-        i % 3 === 0 ? [255, 97, 125] : [72, 240, 255];
+      const rgb: readonly [number, number, number] = i % 3 === 0 ? [255, 97, 125] : [72, 240, 255];
       this.pools.particles.spawn(
         this.state.player.x,
         this.state.player.y,
@@ -1775,6 +1979,8 @@ export class GameEngine {
       a.mode === b.mode &&
       a.depth === b.depth &&
       a.biomeId === b.biomeId &&
+      a.boss === b.boss &&
+      a.seconds === b.seconds &&
       a.biomeIndex === b.biomeIndex &&
       a.score === b.score &&
       a.energy === b.energy &&

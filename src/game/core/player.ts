@@ -54,6 +54,8 @@ export function stepPlayerMovement(
     );
   }
 
+  ax *= input.acceleration ?? 1;
+  ay *= input.acceleration ?? 1;
   ax += input.currentForceX * PLAYER_PHYSICS.CURRENT_FORCE_MULT;
 
   let vx = player.vx + ax * dt;

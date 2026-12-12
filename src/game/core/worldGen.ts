@@ -48,6 +48,8 @@ export interface CoralHazardEntity {
 }
 
 export interface JellyfishHazardEntity {
+  species?: 'urchin' | 'puffer' | 'squid';
+  exposed?: number;
   type: 'jellyfish';
   x: number;
   y: number;
@@ -106,15 +108,15 @@ export interface AppendWorldSliceParams {
  */
 export function selectHazardType(biomeIdx: number, roll: number): HazardType {
   if (biomeIdx === 0) {
-    return roll < 0.58 ? 'jellyfish' : roll < 0.80 ? 'coral' : 'sleeper';
+    return roll < 0.58 ? 'jellyfish' : roll < 0.8 ? 'coral' : 'sleeper';
   }
   if (biomeIdx === 1) {
-    return roll < 0.52 ? 'sleeper' : roll < 0.80 ? 'jellyfish' : 'coral';
+    return roll < 0.52 ? 'sleeper' : roll < 0.8 ? 'jellyfish' : 'coral';
   }
   if (biomeIdx === 2) {
     return roll < 0.42 ? 'coral' : roll < 0.76 ? 'sleeper' : 'jellyfish';
   }
-  return roll < 0.45 ? 'jellyfish' : roll < 0.80 ? 'sleeper' : 'coral';
+  return roll < 0.45 ? 'jellyfish' : roll < 0.8 ? 'sleeper' : 'coral';
 }
 
 /**
@@ -204,7 +206,7 @@ export function appendProceduralWorldSlice(
   }
 
   // 3. Sound-Reactive Hazards (never blocking entire safe corridor)
-  if (projectedDepth > 75 && sliceCounter % 4 === 0 && rng.next() < diff.hazardDensity * 0.72) {
+  if (projectedDepth > 75 && sliceCounter % 7 === 0 && rng.next() < diff.hazardDensity * 0.72) {
     const type = selectHazardType(biomeIdx, rng.next());
 
     if (type === 'coral') {
@@ -223,11 +225,12 @@ export function appendProceduralWorldSlice(
         phase: rng.next() * 6.28
       });
     } else if (type === 'jellyfish') {
-      const sideBias =
-        (rng.next() < 0.5 ? -1 : 1) * (geom.gapWidth * (0.18 + rng.next() * 0.24));
+      const sideBias = (rng.next() < 0.5 ? -1 : 1) * (geom.gapWidth * (0.18 + rng.next() * 0.24));
       const jx = clamp(geom.centerX + sideBias, geom.leftX + 36, geom.rightX - 36);
       world.hazards.push({
         type: 'jellyfish',
+        species:
+          biomeIdx === 2 ? 'urchin' : biomeIdx === 3 ? 'squid' : biomeIdx === 4 ? 'puffer' : undefined,
         x: jx,
         y: sliceY,
         vx: 0,
@@ -243,8 +246,7 @@ export function appendProceduralWorldSlice(
         phase: rng.next() * 6.28
       });
     } else {
-      const sideBias =
-        (rng.next() < 0.5 ? -1 : 1) * (geom.gapWidth * (0.2 + rng.next() * 0.22));
+      const sideBias = (rng.next() < 0.5 ? -1 : 1) * (geom.gapWidth * (0.2 + rng.next() * 0.22));
       const sx = clamp(geom.centerX + sideBias, geom.leftX + 38, geom.rightX - 38);
       world.hazards.push({
         type: 'sleeper',

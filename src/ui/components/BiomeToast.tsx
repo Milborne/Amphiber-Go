@@ -8,8 +8,8 @@ export interface BiomeToastProps {
 
 export const BiomeToast = memo(function BiomeToast({
   visible = false,
-  depthLabel = '500 METERS',
-  biomeName = 'Green Kelp Forest'
+  depthLabel = '500 m',
+  biomeName = 'Bosque de Kelp'
 }: BiomeToastProps) {
   return (
     <div
