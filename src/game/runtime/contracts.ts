@@ -1,3 +1,6 @@
+import type { BossId } from '../systems/bosses';
+import type { RunRewards } from '../meta/progression';
+import type { GameModeId } from '../meta/metaStore';
 import type { ExtrasEvent, RunExtrasSnapshot } from '../systems/runExtras';
 import type { BiomeId, UpgradeId, UpgradeLevels } from '../core/types';
 import type { GameMode } from '../input/inputController';
@@ -102,6 +105,29 @@ export interface HudSnapshot {
   };
   /** Roguelite run state: perks, timed bonuses, pending draft, active secret zone. */
   readonly run: RunExtrasSnapshot;
+  /** Mode of the current / last dive. */
+  readonly runMode: GameModeId;
+  /** Seconds left in time-limited modes, else null. */
+  readonly timeLeft: number | null;
+  readonly boss: {
+    readonly id: BossId;
+    readonly hp: number;
+    readonly maxHp: number;
+    readonly phase: number;
+    readonly exposed: boolean;
+  } | null;
+  /** Rewards of the last finished run (results screen). */
+  readonly rewards: RunRewards | null;
+  /** Mode objective reached in the current / last run. */
+  readonly completed: boolean;
+  readonly account: {
+    readonly level: number;
+    readonly xpInto: number;
+    readonly xpNeed: number;
+    readonly pearls: number;
+    readonly mode: GameModeId;
+    readonly checkpointDepth: number | null;
+  };
 }
 
 /**
@@ -182,7 +208,11 @@ export type GameEngineEvent =
       readonly energyCost: number;
       readonly depth: number;
     }
-  | ExtrasEvent;
+  | ExtrasEvent
+  | { readonly type: 'bossSpawn'; readonly bossId: BossId; readonly hp: number }
+  | { readonly type: 'bossPhase'; readonly bossId: BossId; readonly phase: number }
+  | { readonly type: 'bossDefeated'; readonly bossId: BossId }
+  | { readonly type: 'bossRetreat'; readonly bossId: BossId };
 
 export type HudSnapshotListener = (snapshot: HudSnapshot) => void;
 export type GameEngineEventListener = (event: GameEngineEvent) => void;

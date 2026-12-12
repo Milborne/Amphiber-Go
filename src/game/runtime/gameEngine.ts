@@ -78,6 +78,13 @@ import { Haptics, type HapticPattern } from '../../platform/haptics';
 import { MusicEngine, selectMusicTheme } from '../../audio/musicEngine';
 import { RunExtras, createEmptyRunExtrasSnapshot, type ExtrasEvent, type ExtrasSound } from '../systems/runExtras';
 import type { BonusId } from '../content/bonuses';
+import { BossSystem, type BossState } from '../systems/bosses';
+import { MODES, dailySeed, type ModeRules } from '../content/modes';
+import { createRunSummary, type RunSummary } from '../meta/runSummary';
+import { applyRunToProfile, levelFromXp, type RunRewards } from '../meta/progression';
+import { refreshBoards } from '../content/missions';
+import { LAIR_BIOME_INDEX } from '../core/biomes';
+import type { GameModeId, RunCheckpoint } from '../meta/metaStore';
 import type {
   GameEngineEvent,
   GameEngineEventListener,
@@ -132,7 +139,13 @@ export function createDefaultHudSnapshot(): HudSnapshot {
     shieldActive: false,
     settings: DEFAULT_SETTINGS,
     flow: { dir: 'down', phase: 'stable', next: 'down', event: 'none' },
-    run: createEmptyRunExtrasSnapshot()
+    run: createEmptyRunExtrasSnapshot(),
+    runMode: 'endless',
+    timeLeft: null,
+    boss: null,
+    rewards: null,
+    completed: false,
+    account: { level: 1, xpInto: 0, xpNeed: 200, pearls: 0, mode: 'endless', checkpointDepth: null }
   };
 }
 
@@ -399,6 +412,7 @@ export class GameEngine {
     secretStrength: number;
     bubbles: number;
     ghost: boolean;
+    boss: BossState | null;
   } | null = null;
   private darknessSmoothed = 0.34;
   private echoTimer = 0;
@@ -406,6 +420,50 @@ export class GameEngine {
   readonly music = new MusicEngine();
   private bossActive = false;
   private bossPhase = 0;
+
+  /* Phase 8–9: modes, run summary, progression, checkpoints, bosses */
+  private runMode: GameModeId = 'endless';
+  private modeRules: ModeRules = MODES.endless;
+  runSummary: RunSummary = createRunSummary();
+  private lastRewards: RunRewards | null = null;
+  private checkpointTimer = 0;
+  private victoryTimer = 0;
+  private readonly revealedSet = new WeakSet<object>();
+
+  readonly bosses: BossSystem = new BossSystem({
+    viewW: () => this.viewW,
+    viewH: () => this.viewH,
+    playerX: () => (this.state ? this.state.player.x : 0),
+    playerY: () => (this.state ? this.state.player.y : 0),
+    playerRadius: () => (this.state ? EVOLUTIONS[this.state.evolution].radius : CONFIG.PLAYER_RADIUS),
+    spawnProjectile: (x, y, vx, vy, r, rgb) => {
+      if (this.state && this.state.projectiles.length < 120) {
+        this.state.projectiles.push({ x, y, vx, vy, radius: r, life: 6, rgb });
+      }
+    },
+    hurtPlayer: (nx, ny) => this.hurtPlayer(nx, ny),
+    warn: (x, y) => this.warnTelegraph(x, y),
+    onPhase: (phase) => {
+      this.setBossMusic(true, phase);
+      this.audio?.playBossRoar();
+      this.vibrate('heavy', 0);
+      this.state && (this.state.trauma = Math.max(this.state.trauma, 0.6));
+      this.emitEvent({ type: 'bossPhase', bossId: this.bosses.boss?.def.id ?? 'leviathan', phase });
+      this.publishSnapshot(true);
+    },
+    onHit: (b) => {
+      this.audio?.playBossHit();
+      this.vibrate('medium', 0);
+      this.spawnBurst(b.x, b.y, b.def.rgb, 18);
+      this.publishSnapshot(true);
+    },
+    onDefeated: (b) => this.onBossDefeated(b),
+    onRetreat: (b) => {
+      this.setBossMusic(false);
+      this.emitEvent({ type: 'bossRetreat', bossId: b.def.id });
+      this.publishSnapshot(true);
+    }
+  });
   private echoRadius = 0;
 
   /** Secrets, forks, bonus capsules and the roguelite perk draft (Phases 4–5). */
@@ -493,6 +551,15 @@ export class GameEngine {
     this.saveManagerCreateCount++;
     const initialProfile = this.saveManager.getProfile();
     this.metaStore = this.createMetaStoreFn();
+    {
+      const now = new Date(this.nowFn());
+      const ms = this.metaStore;
+      if (refreshBoards({ ...ms.get().missions }, now)) {
+        ms.update((p) => {
+          refreshBoards(p.missions, now);
+        });
+      }
+    }
 
     // Procedural Web Audio engine
     const sm = this.saveManager;
@@ -645,7 +712,8 @@ export class GameEngine {
       secretTint: null,
       secretStrength: 0,
       bubbles: 0,
-      ghost: false
+      ghost: false,
+      boss: null
     };
 
     this.initialized = true;
@@ -777,7 +845,12 @@ export class GameEngine {
       this.ensureAudioUnlocked();
     }
     this.clearInputs();
-    this.resetWorld(customSeed);
+    this.runMode = this.metaStore ? this.metaStore.get().selection.mode : 'endless';
+    this.modeRules = MODES[this.runMode] ?? MODES.endless;
+    let seed = customSeed;
+    if (seed === null && this.modeRules.seed === 'daily') seed = dailySeed(new Date(this.nowFn()));
+    this.lastRewards = null;
+    this.resetWorld(seed);
 
     const mods = AmphiberCore.getUpgradeModifiers(this.stationData.upgrades);
     this.setMode('playing');
@@ -945,6 +1018,25 @@ export class GameEngine {
 
     this.bestRecord.depth = runResult.profile.progress.bestDepth;
     this.bestRecord.score = runResult.profile.progress.bestScore;
+
+    const summary = this.runSummary;
+    summary.depth = finalDepth;
+    summary.score = finalScore;
+    summary.plankton = this.state.planktonCount;
+    summary.seconds = this.state.runTime;
+    summary.livesLeft = this.state.lives;
+    summary.biomeIdx = this.state.biomeIdx;
+    summary.evolution = this.state.evolution;
+    if (this.metaStore) {
+      let rewards: RunRewards | null = null;
+      const now = new Date(this.nowFn());
+      this.metaStore.update((p) => {
+        rewards = applyRunToProfile(p, summary, now);
+      }, true);
+      this.lastRewards = rewards;
+    }
+    this.setBossMusic(false);
+    if (summary.completed) this.music.playStinger('victory');
 
     const biome = BIOMES[this.state.biomeIdx];
     this.lastRunSummary = {
@@ -1115,6 +1207,15 @@ export class GameEngine {
       return;
     }
 
+    // Expedition victory beat after the Leviathan falls
+    if (this.victoryTimer > 0) {
+      this.victoryTimer -= dt;
+      this.pools.particles.update(dt, 20);
+      this.pools.texts.update(dt);
+      if (this.victoryTimer <= 0) this.endRun();
+      return;
+    }
+
     // Roguelite draft: the world freezes until one of the three perks is chosen
     if (this.extras.hasOffers()) {
       this.pools.particles.update(dt, 0);
@@ -1166,7 +1267,10 @@ export class GameEngine {
     state.depthMeters += scrollDy / CONFIG.PIXELS_PER_METER;
 
     // Check biome transition every 500m
-    const currentBiomeIdx = AmphiberCore.getBiomeIndex(state.depthMeters);
+    const currentBiomeIdx =
+      this.bosses.boss && this.bosses.boss.def.id === 'leviathan' ? LAIR_BIOME_INDEX : AmphiberCore.getBiomeIndex(state.depthMeters);
+    if (state.mode === 'playing') this.stepModeRules(dt);
+    if (state.mode !== 'playing') return;
     if (currentBiomeIdx !== state.biomeIdx) {
       state.biomeIdx = currentBiomeIdx;
       const b = BIOMES[currentBiomeIdx];
@@ -1429,6 +1533,10 @@ export class GameEngine {
         state.bonusPoints += points;
         this.stationData.bank = this.saveManager.addPlankton(reward.points);
 
+        if (reward.isStealth) {
+          this.runSummary.stealthPickups++;
+          this.runSummary.bestStealth = Math.max(this.runSummary.bestStealth, reward.nextStreak);
+        }
         const label = reward.isStealth
           ? `+${points} STEALTH ×${reward.nextStreak}`
           : `+${points}`;
@@ -1458,6 +1566,15 @@ export class GameEngine {
 
     // Secrets, forks, capsules and timed bonuses
     this.extras.step(dt, scrollDy, mods.ghost);
+
+    // Boss encounters
+    if (this.bosses.checkSpawn(state.depthMeters, state.flow.phase === 'stable' && !this.extras.isInSecret())) {
+      this.onBossSpawn();
+    }
+    if (this.bosses.boss) {
+      this.bosses.step(hdt);
+      if (state.dashTimer > 0) this.bosses.onDashContact(state.player.x, state.player.y, EVOLUTIONS[state.evolution].radius);
+    }
 
     // Update Sound-Reactive Hazards
     for (let i = state.hazards.length - 1; i >= 0; i--) {
@@ -1648,11 +1765,11 @@ export class GameEngine {
 
   /** Extension hooks for modes / bonuses. */
   protected getScrollMult(): number {
-    return this.extras.getScrollMult();
+    return this.extras.getScrollMult() * (this.bosses.isActive() ? 0.55 : 1);
   }
 
   protected getHazardDensityMult(): number {
-    return this.extras.getDensityMult();
+    return this.extras.getDensityMult() * this.modeRules.hazardMult * (this.bosses.isActive() ? 0.25 : 1);
   }
 
   protected getBiomeOverride(): number | undefined {
@@ -1660,7 +1777,7 @@ export class GameEngine {
   }
 
   protected isFlowEnabled(): boolean {
-    return this.state ? this.state.flow.enabled : false;
+    return this.state ? this.state.flow.enabled && !this.bosses.isActive() : false;
   }
 
   protected getSliceGapBoost(): number {
@@ -1744,6 +1861,7 @@ export class GameEngine {
       flow.veil = 0;
       flow.segmentLeft = flowSegmentLength(flow.dir, state.depthMeters, flow.rng.next());
       flow.shifts++;
+      this.runSummary.flowShifts++;
       const ev = flow.dir === 'down' ? 'none' : pickFlowEvent(state.depthMeters, flow.rng.next());
       this.startFlowEvent(ev);
       this.emitEvent({
@@ -2031,6 +2149,7 @@ export class GameEngine {
       );
     }
     this.vibrate('light', 0);
+    this.runSummary.abilities++;
     this.emitEvent({
       type: 'abilityActivated',
       abilityId: evo.ability,
@@ -2073,6 +2192,151 @@ export class GameEngine {
   }
 
   /** Extension hook for ability recharge speed (perks / bonuses). */
+  /* =====================================================================
+     MODES, BOSSES, PROGRESSION & CHECKPOINTS (Phases 8–9)
+     ===================================================================== */
+
+  /** Selects a game mode (persisted) — takes effect on the next dive. */
+  selectMode(mode: GameModeId): void {
+    if (!MODES[mode]) return;
+    this.metaStore?.update((p) => {
+      p.selection.mode = mode;
+    }, true);
+    this.publishSnapshot(true);
+  }
+
+  getRunMode(): GameModeId {
+    return this.runMode;
+  }
+
+  getLastRewards(): RunRewards | null {
+    return this.lastRewards;
+  }
+
+  /** Resumes an interrupted expedition from the saved checkpoint. */
+  resumeCheckpoint(fromUserGesture = true): boolean {
+    const meta = this.metaStore;
+    const cp = meta?.get().checkpoint;
+    if (!meta || !cp || !this.initialized || this.disposed) return false;
+    meta.update((p) => {
+      p.selection.mode = cp.mode;
+      p.selection.evolution = cp.evolution;
+    }, true);
+    this.startDive(fromUserGesture, cp.seed);
+    const state = this.state;
+    if (!state) return false;
+    state.depthMeters = cp.depth;
+    state.bonusPoints = Math.max(0, cp.score - Math.round(cp.depth));
+    state.planktonCount = cp.plankton;
+    for (const [id, n] of Object.entries(cp.perks)) {
+      (this.extras.perks as Record<string, number>)[id] = n;
+    }
+    this.extras.refreshMods();
+    this.extras.syncToDepth(cp.depth);
+    this.bosses.reset(cp.depth);
+    state.lives = Math.max(1, Math.min(this.getRunMaxLives(), cp.lives));
+    state.tutorialTimer = 0;
+    this.publishSnapshot(true);
+    return true;
+  }
+
+  hasCheckpoint(): boolean {
+    return !!this.metaStore?.get().checkpoint;
+  }
+
+  private saveCheckpoint(): void {
+    const state = this.state;
+    if (!state || !this.metaStore || !this.modeRules.checkpoints) return;
+    if (state.depthMeters < 150 || this.bosses.isActive() || this.extras.isInSecret()) return;
+    const cp: RunCheckpoint = {
+      mode: this.runMode,
+      evolution: state.evolution,
+      seed: state.runSeed,
+      depth: Math.floor(state.depthMeters),
+      score: Math.floor(state.depthMeters) + state.bonusPoints,
+      lives: state.lives,
+      plankton: state.planktonCount,
+      perks: { ...(this.extras.perks as Record<string, number>) },
+      savedAt: this.nowFn()
+    };
+    this.metaStore.update((p) => {
+      p.checkpoint = cp;
+    });
+  }
+
+  private stepModeRules(dt: number): void {
+    const state = this.state;
+    if (!state) return;
+    const rules = this.modeRules;
+    if (rules.timeLimit !== null && state.runTime >= rules.timeLimit) {
+      this.runSummary.completed = true;
+      this.endRun();
+      return;
+    }
+    this.checkpointTimer += dt;
+    if (this.checkpointTimer >= 5) {
+      this.checkpointTimer = 0;
+      this.saveCheckpoint();
+    }
+  }
+
+  private onBossSpawn(): void {
+    const b = this.bosses.boss;
+    const state = this.state;
+    if (!b || !state) return;
+    state.hazards.length = 0;
+    this.setBossMusic(true, 1);
+    this.audio?.playBossRoar();
+    this.vibrate('heavy', 0);
+    state.trauma = Math.max(state.trauma, 0.5);
+    this.emitEvent({ type: 'bossSpawn', bossId: b.def.id, hp: b.maxHp });
+    this.publishSnapshot(true);
+  }
+
+  private onBossDefeated(b: BossState): void {
+    const state = this.state;
+    this.setBossMusic(false);
+    this.music.playStinger('victory');
+    this.vibrate('heavy', 0);
+    if (state) {
+      this.addRunScore(b.def.score, b.x, b.y - b.def.radius, '#ffd970');
+      state.trauma = Math.max(state.trauma, 0.8);
+    }
+    this.spawnBurst(b.x, b.y, b.def.rgb, 40);
+    if (b.def.id === 'leviathan') {
+      this.runSummary.leviathan = true;
+      if (this.modeRules.goalDepth !== null) {
+        this.runSummary.completed = true;
+        this.victoryTimer = 2.8;
+      }
+    } else {
+      this.runSummary.minibosses++;
+    }
+    this.emitEvent({ type: 'bossDefeated', bossId: b.def.id });
+    if (this.victoryTimer <= 0) this.extras.requestPerkChoice();
+    this.publishSnapshot(true);
+  }
+
+  private getBossSnapshot(): HudSnapshot['boss'] {
+    const b = this.bosses.boss;
+    if (!b || b.defeated || b.retreating) return null;
+    return { id: b.def.id, hp: b.hp, maxHp: b.maxHp, phase: b.phase, exposed: b.exposed > 0 };
+  }
+
+  private getAccountSnapshot(): HudSnapshot['account'] {
+    const meta = this.metaStore?.get();
+    if (!meta) return { level: 1, xpInto: 0, xpNeed: 200, pearls: 0, mode: 'endless', checkpointDepth: null };
+    const lv = levelFromXp(meta.account.xp);
+    return {
+      level: lv.level,
+      xpInto: lv.into,
+      xpNeed: lv.need,
+      pearls: meta.account.pearls,
+      mode: meta.selection.mode,
+      checkpointDepth: meta.checkpoint ? meta.checkpoint.depth : null
+    };
+  }
+
   /* =====================================================================
      ADAPTIVE MUSIC (Phase 6)
      ===================================================================== */
@@ -2166,7 +2430,17 @@ export class GameEngine {
 
   private onExtrasEvent(event: ExtrasEvent): void {
     if (event.type === 'secretFound' || event.type === 'perkOffer') this.vibrate('light', 0);
-    if (event.type === 'secretFound') this.music.playStinger('secret');
+    if (event.type === 'secretFound') {
+      this.music.playStinger('secret');
+      this.runSummary.secrets++;
+      if (!this.runSummary.secretTypes.includes(event.secretType)) this.runSummary.secretTypes.push(event.secretType);
+    } else if (event.type === 'secretComplete' && event.success) {
+      this.runSummary.secretsCompleted++;
+    } else if (event.type === 'bonusCollected') {
+      this.runSummary.bonuses++;
+    } else if (event.type === 'perkChosen') {
+      this.runSummary.perks++;
+    }
     this.emitEvent(event);
     this.publishSnapshot(true);
   }
@@ -2245,6 +2519,7 @@ export class GameEngine {
     cache.secretStrength = this.extras.getSecretStrength();
     cache.bubbles = this.extras.bubbles;
     cache.ghost = this.extras.mods.ghost;
+    cache.boss = this.bosses.boss;
     return cache;
   }
 
@@ -2311,7 +2586,13 @@ export class GameEngine {
         next: this.state.flow.next,
         event: this.state.flow.event
       },
-      run: this.extras.getSnapshot()
+      run: this.extras.getSnapshot(),
+      runMode: this.runMode,
+      timeLeft: this.modeRules.timeLimit !== null ? Math.max(0, Math.ceil(this.modeRules.timeLimit - this.state.runTime)) : null,
+      boss: this.getBossSnapshot(),
+      rewards: this.lastRewards,
+      completed: this.runSummary.completed,
+      account: this.getAccountSnapshot()
     };
   }
 
@@ -2486,6 +2767,14 @@ export class GameEngine {
     this.state.camAngle = 0;
     this.extras.reset();
     this.echoTimer = 0;
+    this.extras.perksEnabled = this.modeRules.perks;
+    this.extras.secretsEnabled = this.modeRules.secrets;
+    this.bosses.enabled = this.modeRules.bosses;
+    this.bosses.reset(0);
+    this.setBossMusic(false);
+    this.runSummary = createRunSummary(this.runMode, this.state.evolution);
+    this.checkpointTimer = 0;
+    this.victoryTimer = 0;
 
     this.state.player.x = this.viewW * 0.5;
     this.state.player.y = this.viewH * 0.34;
@@ -2530,6 +2819,7 @@ export class GameEngine {
     flow.shifts = 0;
     flow.rng = createSeededRng((this.state.runSeed ^ 0x9e3779b9) >>> 0);
     flow.segmentLeft = 280 + flow.rng.next() * 60;
+    flow.enabled = this.modeRules.flows;
     this.resize(this.screenW, this.screenH);
 
     // Pre-populate slices covering viewport + lookahead buffer
@@ -2619,6 +2909,8 @@ export class GameEngine {
     this.state.energy = Math.max(0, this.state.energy - params.cost * xm.sonarCostMult);
     this.state.timeSincePulse = 0;
     this.extras.onPlayerPulse();
+    this.runSummary.pulses++;
+    if (params.isCharged) this.runSummary.chargedPulses++;
     if (xm.doublePulse) {
       this.echoTimer = 0.32;
       this.echoRadius = params.maxRadius * xm.sonarRadiusMult * 0.8;
@@ -2730,11 +3022,21 @@ export class GameEngine {
       }
     }
 
+    // Bosses: sound is the weapon
+    if (!wave.isCoral && this.bosses.boss) {
+      const prism = wave.isCharged && wave.r === 255 && wave.g === 236;
+      this.bosses.onWave(wave.seed, wave.x, wave.y, rMin, rMax, prism ? 2 : wave.isCharged ? 1 : 0);
+    }
+
     // 4. Illuminate and wake/attract sound-reactive hazards
     for (let i = 0; i < state.hazards.length; i++) {
       const h = state.hazards[i];
       const d = Math.hypot(h.x - wave.x, h.y - wave.y);
       if (d >= rMin && d <= rMax) {
+        if (!wave.isCoral && state.mode === 'playing' && !this.revealedSet.has(h)) {
+          this.revealedSet.add(h);
+          this.runSummary.revealed[h.type] = (this.runSummary.revealed[h.type] ?? 0) + 1;
+        }
         h.reveal = 1;
         h.revealDur = Math.max(h.revealDur, wave.revealDuration);
 
@@ -2791,6 +3093,12 @@ export class GameEngine {
       return;
     }
 
+    if (this.modeRules.noDamage) {
+      // Tranquil reef: gentle bounce, no damage
+      this.state.player.vx = knockX * 160;
+      this.state.player.vy = knockY * 110;
+      return;
+    }
     if (this.state.invulnTimer <= 0 && this.extras.consumeBubble()) {
       this.state.invulnTimer = 0.8;
       this.state.player.vx = knockX * 200;
@@ -2807,6 +3115,7 @@ export class GameEngine {
 
     const mods = AmphiberCore.getUpgradeModifiers(this.stationData.upgrades);
     this.extras.onPlayerHurt();
+    this.runSummary.hits++;
     this.state.lives = res.lives;
     this.state.invulnTimer = mods.invulnDuration + this.extras.mods.invulnBonus;
     this.state.hitstopTimer = CONFIG.HITSTOP_DURATION;

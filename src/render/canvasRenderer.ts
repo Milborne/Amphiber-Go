@@ -22,6 +22,7 @@ import {
   type MutableHazardRenderContext
 } from './art/hazardArt';
 import { drawCreature, drawLurkingEyes } from './art/creatureArt';
+import { drawBoss, type RenderBoss } from './art/bossArt';
 import {
   drawBubbleShield,
   drawExtraObject,
@@ -140,6 +141,7 @@ export interface CanvasRenderFrameState {
   readonly secretStrength?: number;
   readonly bubbles?: number;
   readonly ghost?: boolean;
+  readonly boss?: Readonly<RenderBoss> | null;
 }
 
 export interface RenderProjectile {
@@ -359,6 +361,7 @@ export class CanvasRenderer {
 
     if (frame.mode !== 'title') {
       this.renderHazards(ctx, frame);
+      if (frame.boss) drawBoss(ctx, frame.boss, frame.time);
       this.renderProjectiles(ctx, frame);
     }
 

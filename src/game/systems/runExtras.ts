@@ -149,6 +149,9 @@ export class RunExtras {
   bubbles = 0;
   secretsThisRun = 0;
   pulsesThisRun = 0;
+  /** Mode rules (zen disables perks, time attack disables secrets). */
+  perksEnabled = true;
+  secretsEnabled = true;
 
   private nextPerkDepth = PERK_INTERVAL_M;
   private nextEntranceDepth = ENTRANCE_INTERVAL_MIN;
@@ -179,6 +182,14 @@ export class RunExtras {
     this.hitsInSecret = 0;
     this.queuedOffers = 0;
     this.refreshMods();
+  }
+
+  /** Re-aligns the spawn / draft schedule after jumping to a depth (checkpoint resume). */
+  syncToDepth(depth: number): void {
+    this.nextPerkDepth = (Math.floor(depth / PERK_INTERVAL_M) + 1) * PERK_INTERVAL_M;
+    this.nextEntranceDepth = depth + ENTRANCE_INTERVAL_MIN;
+    this.nextForkDepth = depth + FORK_INTERVAL_M * 0.5;
+    this.nextCapsuleDepth = depth + 60;
   }
 
   refreshMods(): void {
@@ -242,7 +253,8 @@ export class RunExtras {
     if (!allowSpawns) return;
     const rng = () => this.host.rng();
 
-    if (!this.secret && depth >= this.nextEntranceDepth) {
+    if (!this.secretsEnabled) this.entranceQueued = false;
+    if (this.secretsEnabled && !this.secret && depth >= this.nextEntranceDepth) {
       this.entranceQueued = true;
       this.nextEntranceDepth = depth + ENTRANCE_INTERVAL_MIN + rng() * ENTRANCE_INTERVAL_VAR;
     }
@@ -359,6 +371,7 @@ export class RunExtras {
   /* --------------------------------------------------------------- perks */
 
   requestPerkChoice(): void {
+    if (!this.perksEnabled) return;
     if (this.offers) {
       this.queuedOffers++;
       return;
