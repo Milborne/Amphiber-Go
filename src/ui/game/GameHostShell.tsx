@@ -18,7 +18,12 @@ import { FlowBanner } from '../hud/FlowBanner';
 import { ActiveBonuses, PerkChoiceModal, SecretBanner } from '../hud/RunExtrasHud';
 import type { BonusId } from '../../game/content/bonuses';
 import type { GameEngineEvent } from '../../game/runtime/contracts';
-import { LocaleProvider } from '../i18n';
+import { LocaleProvider, translate } from '../i18n';
+import { HudCenter } from '../hud/HudCenter';
+import { BIOMES } from '../../game/core/biomes';
+import { MenuPanels, type PanelId } from '../menu/Panels';
+import { useMeta } from '../menu/useMeta';
+import type { EvolutionId, GameModeId } from '../../game/meta/metaStore';
 
 export interface GameHostShellProps {
   /**
@@ -184,9 +189,24 @@ const GameUiOverlay = memo(function GameUiOverlay({
     [activeHost]
   );
   const isPlaying = snapshot.mode === 'playing';
+  const engine = activeHost?.getEngine() ?? null;
+  const meta = useMeta(engine);
+  const [panel, setPanel] = useState<PanelId | null>(null);
+  const locale = snapshot.settings.locale;
+  const biomeLabel = translate(locale, `biome.${snapshot.biomeIndex}`);
+  const handleContinue = useCallback(() => {
+    hostRef.current?.getEngine()?.resumeCheckpoint(true);
+  }, [hostRef]);
+  const handleSelectMode = useCallback((m: GameModeId) => hostRef.current?.getEngine()?.selectMode(m), [hostRef]);
+  const handleSelectEvolution = useCallback((id: EvolutionId) => {
+    hostRef.current?.getEngine()?.selectEvolution(id);
+  }, [hostRef]);
+  const handleClosePanel = useCallback(() => setPanel(null), []);
+  const handleOpenSettingsFromPause = useCallback(() => setPanel('settings'), []);
 
   return (
     <LocaleProvider locale={snapshot.settings.locale}>
+      <HudCenter playing={isPlaying} depth={snapshot.depth} biomeIndex={snapshot.biomeIndex} boss={snapshot.boss} timeLeft={snapshot.timeLeft} />
       <ActiveBonuses run={snapshot.run} playing={isPlaying} />
       <SecretBanner run={snapshot.run} playing={isPlaying} subscribe={subscribeGameEvents} />
       <PerkChoiceModal offers={isPlaying ? snapshot.run.offers : null} perks={snapshot.run.perks} onChoose={handleChoosePerk} />
@@ -211,11 +231,11 @@ const GameUiOverlay = memo(function GameUiOverlay({
       <BiomeToast
         visible={snapshot.biomeToast.visible}
         depthLabel={snapshot.biomeToast.depthLabel}
-        biomeName={snapshot.biomeToast.biomeName}
+        biomeName={biomeLabel}
       />
       <GameplayHud
         depth={snapshot.depth}
-        biomeName={snapshot.biomeName}
+        biomeName={biomeLabel}
         score={snapshot.score}
         stealthStreak={snapshot.stealthStreak}
         bestDepth={snapshot.bestDepth}
@@ -238,12 +258,19 @@ const GameUiOverlay = memo(function GameUiOverlay({
         planktonBank={snapshot.planktonBank}
         hasAffordableUpgrade={snapshot.hasAffordableUpgrade}
         muted={snapshot.muted}
+        meta={meta}
         onStartDive={handleStartDive}
         onOpenShop={handleOpenShopFromTitle}
         onToggleMute={handleToggleMute}
+        onContinue={handleContinue}
+        onSelectMode={handleSelectMode}
+        onSelectEvolution={handleSelectEvolution}
+        onOpenPanel={setPanel}
       />
       <PauseModal
-        biomeName={snapshot.biomeName}
+        onSettings={handleOpenSettingsFromPause}
+        perks={snapshot.run.perks}
+        biomeName={biomeLabel}
         depth={snapshot.depth}
         onResume={handleResume}
         onRestart={handleStartDive}
@@ -255,6 +282,10 @@ const GameUiOverlay = memo(function GameUiOverlay({
         bestDepth={snapshot.bestDepth}
         planktonBank={snapshot.planktonBank}
         hasAffordableUpgrade={snapshot.hasAffordableUpgrade}
+        rewards={snapshot.rewards}
+        biomeLabel={snapshot.lastRun ? translate(locale, `biome.${Math.max(0, BIOMES.findIndex((b) => b.id === snapshot.lastRun!.biomeId))}`) : undefined}
+        runMode={snapshot.runMode}
+        completed={snapshot.completed}
         onRestart={handleStartDive}
         onOpenShop={handleOpenShopFromGameOver}
         onReturnToTitle={handleReturnToTitle}
@@ -268,6 +299,7 @@ const GameUiOverlay = memo(function GameUiOverlay({
         onClose={handleCloseShop}
         onDiveNow={handleStartDive}
       />
+      <MenuPanels panel={panel} meta={meta} engine={engine} onClose={handleClosePanel} />
     </LocaleProvider>
   );
 });

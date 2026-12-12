@@ -83,6 +83,7 @@ import { MODES, dailySeed, type ModeRules } from '../content/modes';
 import { createRunSummary, type RunSummary } from '../meta/runSummary';
 import { applyRunToProfile, levelFromXp, type RunRewards } from '../meta/progression';
 import { refreshBoards } from '../content/missions';
+import { getCosmetic } from '../content/cosmetics';
 import { LAIR_BIOME_INDEX } from '../core/biomes';
 import type { GameModeId, RunCheckpoint } from '../meta/metaStore';
 import type {
@@ -413,7 +414,11 @@ export class GameEngine {
     bubbles: number;
     ghost: boolean;
     boss: BossState | null;
+    bodyTint: readonly [number, number, number] | undefined;
+    hat: string | undefined;
   } | null = null;
+  private cosmeticKey = '';
+  private trailRgb: readonly [number, number, number] | null = null;
   private darknessSmoothed = 0.34;
   private echoTimer = 0;
   /** Adaptive original music (Phase 6), shares the SFX AudioContext once unlocked. */
@@ -713,7 +718,9 @@ export class GameEngine {
       secretStrength: 0,
       bubbles: 0,
       ghost: false,
-      boss: null
+      boss: null,
+      bodyTint: undefined,
+      hat: undefined
     };
 
     this.initialized = true;
@@ -1277,7 +1284,7 @@ export class GameEngine {
       this.audio.setAmbientActive(true, currentBiomeIdx);
       const milestone =
         Math.floor(state.depthMeters / CONFIG.BIOME_INTERVAL_METERS) * CONFIG.BIOME_INTERVAL_METERS;
-      state.biomeToastDepthLabel = `${milestone} METERS`;
+      state.biomeToastDepthLabel = `${milestone} m`;
       state.biomeToastName = b.name;
       state.biomeToastTimer = 2.8;
 
@@ -1429,7 +1436,7 @@ export class GameEngine {
         -55 - this.randomFn() * 25,
         1.6 + this.randomFn() * 1.4,
         0.55 + this.randomFn() * 0.25,
-        this.activePalette.accent,
+        this.trailRgb ?? this.activePalette.accent,
         0.96
       );
     }
@@ -1565,6 +1572,7 @@ export class GameEngine {
     }
 
     // Secrets, forks, capsules and timed bonuses
+    this.extras.draftBlocked = this.bosses.isActive();
     this.extras.step(dt, scrollDy, mods.ghost);
 
     // Boss encounters
@@ -2317,6 +2325,20 @@ export class GameEngine {
     this.publishSnapshot(true);
   }
 
+  /** Applies equipped cosmetics (purely visual) to the render cache when they change. */
+  private refreshCosmetics(cache: { bodyTint: readonly [number, number, number] | undefined; hat: string | undefined }): void {
+    const sel = this.metaStore?.get().selection;
+    if (!sel) return;
+    const key = `${sel.skin}|${sel.hat}|${sel.trail}`;
+    if (key === this.cosmeticKey) return;
+    this.cosmeticKey = key;
+    const skin = getCosmetic(sel.skin);
+    cache.bodyTint = skin && skin.id !== 'skin_default' ? skin.rgb : undefined;
+    cache.hat = sel.hat && sel.hat !== 'hat_none' ? sel.hat : undefined;
+    const trail = getCosmetic(sel.trail);
+    this.trailRgb = trail && trail.id !== 'trail_default' ? trail.rgb : null;
+  }
+
   private getBossSnapshot(): HudSnapshot['boss'] {
     const b = this.bosses.boss;
     if (!b || b.defeated || b.retreating) return null;
@@ -2520,6 +2542,7 @@ export class GameEngine {
     cache.bubbles = this.extras.bubbles;
     cache.ghost = this.extras.mods.ghost;
     cache.boss = this.bosses.boss;
+    this.refreshCosmetics(cache);
     return cache;
   }
 
@@ -2901,7 +2924,7 @@ export class GameEngine {
     );
     if (!params) {
       this.audio.playEmptyClick();
-      this.pools.texts.spawn(this.state.player.x, this.state.player.y - 24, 'Low Echo', '#ff7b93');
+      this.pools.texts.spawn(this.state.player.x, this.state.player.y - 24, this.metaStore?.get().settings.locale === 'en' ? 'Low Echo' : 'Eco bajo', '#ff7b93');
       return;
     }
 

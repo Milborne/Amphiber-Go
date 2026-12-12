@@ -142,6 +142,9 @@ export interface CanvasRenderFrameState {
   readonly bubbles?: number;
   readonly ghost?: boolean;
   readonly boss?: Readonly<RenderBoss> | null;
+  /** Equipped cosmetics (visual only). */
+  readonly bodyTint?: readonly [number, number, number];
+  readonly hat?: string;
 }
 
 export interface RenderProjectile {

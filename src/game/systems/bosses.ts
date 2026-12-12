@@ -238,7 +238,8 @@ export class BossSystem {
     b.elapsed += dt;
     b.hurtFlash = Math.max(0, b.hurtFlash - dt);
     b.reveal = Math.max(0.35, b.reveal - dt * 0.25);
-    const homeY = H - b.def.radius - 40;
+    // Stay above the bottom control zone so the core is always visible
+    const homeY = Math.min(H - b.def.radius - 40, H * 0.78);
 
     if (b.defeated) {
       b.y += 90 * dt;

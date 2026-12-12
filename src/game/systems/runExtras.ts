@@ -151,6 +151,8 @@ export class RunExtras {
   pulsesThisRun = 0;
   /** Mode rules (zen disables perks, time attack disables secrets). */
   perksEnabled = true;
+  /** Set by the engine while a boss fight is running: periodic drafts wait until it ends. */
+  draftBlocked = false;
   secretsEnabled = true;
 
   private nextPerkDepth = PERK_INTERVAL_M;
@@ -656,7 +658,7 @@ export class RunExtras {
     if (changed) this.refreshMods();
 
     // Periodic perk draft
-    if (depth >= this.nextPerkDepth) {
+    if (depth >= this.nextPerkDepth && !this.draftBlocked) {
       this.nextPerkDepth += PERK_INTERVAL_M;
       this.requestPerkChoice();
     }
